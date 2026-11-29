@@ -145,13 +145,18 @@ async function mpRequest(endpoint, method = 'GET', body) {
     method,
     headers: {
       Authorization: 'Bearer ' + process.env.MP_ACCESS_TOKEN,
-      'Content-Type': 'application/json',
-      ...(process.env.MP_TEST_MODE === 'true' && method !== 'GET' ? { 'X-scope': 'stage' } : {})
+      'Content-Type': 'application/json'
     },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(10_000)
   });
-  if (!response.ok) throw new MercadoPagoError(response.status);
+  if (!response.ok) {
+    const details = await response.json().catch(() => null);
+    const code = [details?.code, details?.error, details?.cause?.[0]?.code]
+      .find(value => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/i.test(value));
+    if (mpTestMode) console.warn('[Mercado Pago homologação]', method, response.status, code || 'sem_codigo');
+    throw new MercadoPagoError(response.status);
+  }
   return response.json();
 }
 
@@ -288,6 +293,13 @@ app.post('/billing/checkout', auth, role('ADMIN'), async (req, res, next) => {
     );
     if (!user) return res.status(403).json({ error: 'forbidden' });
     try {
+      if (mpTestMode) {
+        const seller = await mpRequest('/users/me');
+        if (String(seller?.id) !== '3694873518' ||
+            process.env.MP_TEST_PAYER_EMAIL !== 'test_user_7354193523906804260@testuser.com') {
+          return res.status(503).json({ error: 'billing_not_configured' });
+        }
+      }
       if (!(await mpPlanMatchesOffer(plan))) {
         return res.status(503).json({ error: 'plan_configuration_mismatch' });
       }
