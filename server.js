@@ -259,7 +259,11 @@ async function syncMpSubscription(data) {
 }
 
 app.get('/billing/config', (req, res) => {
-  res.json({ public_key: mpEnabled ? process.env.MP_PUBLIC_KEY : null, enabled: mpEnabled });
+  res.json({
+    public_key: mpEnabled ? process.env.MP_PUBLIC_KEY : null,
+    enabled: mpEnabled,
+    available_plans: mpEnabled ? Object.keys(mpPlans).filter(plan => Boolean(mpPlans[plan])) : [],
+  });
 });
 
 app.get('/billing/subscription', auth, async (req, res, next) => {
