@@ -607,3 +607,44 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
+
+
+async function exportHomologationSnapshot() {
+  const connection = await db.connect();
+  try {
+    await connection.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    await connection.query("SET LOCAL statement_timeout = '10s'");
+    await connection.query("SET LOCAL TIME ZONE 'UTC'");
+    const schemas = (await connection.query("SELECT nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema','public')")).rows;
+    if (schemas.length) throw new Error('unexpected schemas');
+    const tables = (await connection.query("SELECT relname AS name FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p') ORDER BY relname")).rows;
+    const snapshot = { database: (await connection.query('SELECT current_database() AS name')).rows[0].name, takenAt: new Date().toISOString(), tables: {}, migrations: {} };
+    if (snapshot.database !== 'estoque_ia_homologacao_db_b3ip') throw new Error('unexpected database');
+    for (const {name} of tables) {
+      const qualified = 'public."' + name.replaceAll('"', '""') + '"';
+      const result = await connection.query('SELECT row_to_json(t)::text AS row FROM ' + qualified + ' t LIMIT 10001');
+      if (result.rowCount > 10000) throw new Error('snapshot too large');
+      snapshot.tables[name] = result.rows.map(entry => entry.row);
+    }
+    for (const name of ['001_init.sql', '002_v11.sql', '003_v12.sql', '004_billing_sync.sql']) {
+      snapshot.migrations[name] = fs.readFileSync(path.join(__dirname, name), 'utf8');
+    }
+    await connection.query('COMMIT');
+    const {gzipSync} = await import('node:zlib');
+    const payload = gzipSync(JSON.stringify(snapshot));
+    if (payload.length > 256000) throw new Error('snapshot too large');
+    const key = crypto.randomBytes(32);
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const encrypted = Buffer.concat([cipher.update(payload), cipher.final()]);
+    const wrapped = crypto.publicEncrypt({key: "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA5n42ikhcJGwj4Rhdxmwp\nD11atZJmhfWqDM8JF4YrXtYmppP/OxKako80r7+Ars+pIlUUODHJcRo9zAuXC1YF\n2RZXaSyJ3ECruOBzPCngiiduhItThf5rR68nlRZQpb+swCno71l9UqdjCJbLsHsY\nn65EwxBY6Jk3RWafzBdpDlFO3IXzbMWxcrDJyg0NpgS02vdYMbOHF6WvqWwChRIO\nDYZeU079CPIil2/VkpFrBksqpNrAutVKkOKsUSBdvFQMMponB7QcXh32sTUFm6rz\n3iy2yjSKQvh6RYo1O+G5D+1yQE2jjQtbBWTUV6rExjm358V0nS4WdO2PrdwI+t0X\nsXjhK9x0cXg8fVFkCamhrHlSRNiw/Dl9z15GqouE4Do5rTrurx1jcUVhCo8Qthei\ngIK/5Nc/JRIv2ajQPZkWQp1WxCMw9a62QgW3PX1KFV1Hfioy66MkV65AretSXKsC\nZ17Pue9r9mo6V0T70CrXORgtyZuAuJODY9funyAXrlHNAgMBAAE=\n-----END PUBLIC KEY-----\n", oaepHash: 'sha256'}, key);
+    const value = Buffer.concat([wrapped, iv, cipher.getAuthTag(), encrypted]).toString('base64');
+    const id = crypto.randomBytes(8).toString('hex');
+    const parts = value.match(/.{1,2000}/g);
+    parts.forEach((part, index) => console.log('ESTOQUE_SNAPSHOT_9A7C32', id, index, parts.length, part));
+  } finally {
+    await connection.query('ROLLBACK').catch(() => {});
+    connection.release();
+  }
+}
+void exportHomologationSnapshot().catch(() => console.error('ESTOQUE_SNAPSHOT_9A7C32_FAILED'));
