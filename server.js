@@ -698,21 +698,3 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
-
-async function inspectHistoricalSandboxSubscription() {
-  if (process.env.MP_TEST_MODE !== 'true' || process.env.MP_CHECKOUT_ENABLED !== 'false' ||
-      !process.env.MP_ACCESS_TOKEN) return;
-  try {
-    const id = '9675140bd88f4f52a23bfd4acb94aca7';
-    const data = await mpRequest(mpSubscriptionPath(id));
-    console.info('ESTOQUE_MP_HISTORY ' + JSON.stringify({
-      sameSubscription: data.id === id,
-      samePlan: data.preapproval_plan_id === mpPlans.PRO,
-      sameSeller: String(data.collector_id) === '3694873518',
-      authorized: data.status === 'authorized'
-    }));
-  } catch (error) {
-    console.info('ESTOQUE_MP_HISTORY ' + (error instanceof MercadoPagoError ? 'HTTP_' + error.status : 'CONNECTION_ERROR'));
-  }
-}
-void inspectHistoricalSandboxSubscription();
