@@ -42,6 +42,7 @@
     <button class="prod" data-billing-plan="PRO" onclick="checkoutPlan('PRO')"><b>PRO</b><br><strong>R$ 99,90/mês</strong><br><span class="muted">5.000 produtos · 10 usuários · 5 filiais</span></button>
     <button class="prod" data-billing-plan="PREMIUM" onclick="checkoutPlan('PREMIUM')"><b>Premium</b><br><strong>R$ 199,90/mês</strong><br><span class="muted">50.000 produtos · 50 usuários · 30 filiais</span></button>
   </div>
+  <p id="billingSummary" class="notice hidden" style="margin-top:16px"></p>
   <div id="paymentBrickContainer" style="margin-top:16px"></div>
   <p id="billingMsg" class="muted" role="status" aria-live="polite"></p>
 </div>
@@ -145,6 +146,11 @@ async function initMercadoPago(){
     PREMIUM:199.90
   };
 
+  const summary = $('billingSummary');
+  summary.textContent = 'Plano ' + ({BASICO:'Básico',PRO:'PRO',PREMIUM:'Premium'})[plan] +
+    ' · ' + br(prices[plan]) + ' por mês. Ao confirmar, você autoriza cobranças mensais pelo Mercado Pago. ' +
+    'Para cancelar, acesse Minha assinatura → Cancelar assinatura.';
+  summary.classList.remove('hidden');
   msg.textContent='Carregando pagamento...';
 
   try{
@@ -296,7 +302,7 @@ async function loadSubscription(){
  }catch(e){$('subDetails').textContent='Não foi possível carregar a assinatura: '+e.message}
 }
 async function updateSubscription(cancel) {
-  if (cancel && !window.confirm('Cancelar a assinatura e encerrar o acesso aos recursos do plano?')) return;
+  if (cancel && !window.confirm('Cancelar a assinatura? Após a confirmação do Mercado Pago, as cobranças futuras serão interrompidas e o acesso aos recursos do plano será encerrado.')) return;
   const button = $(cancel ? 'subCancel' : 'subSync');
   $('subSync').disabled = $('subCancel').disabled = true;
   $('subMessage').textContent = 'Consultando o Mercado Pago…';
