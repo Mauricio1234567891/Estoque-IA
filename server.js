@@ -165,6 +165,14 @@ async function mpPlanMatchesOffer(plan) {
     Math.round(recurring.transaction_amount * 100) === Math.round(PUBLIC_PLANS[plan].amount * 100);
 }
 
+if (process.env.MP_TEST_MODE === 'true' && !mpEnabled && mpPlans.PRO && process.env.MP_ACCESS_TOKEN) {
+  void mpPlanMatchesOffer('PRO').then(
+    matches => console.info('ESTOQUE_MP_PRO_CHECK ' + (matches ? 'MATCH' : 'MISMATCH')),
+    error => console.info('ESTOQUE_MP_PRO_CHECK ' +
+      (error instanceof MercadoPagoError ? 'HTTP_' + error.status : 'CONNECTION_ERROR'))
+  );
+}
+
 const mpSubscriptionPath = id => '/preapproval/' + encodeURIComponent(id);
 const mpDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value))
   ? new Date(value) : null;
