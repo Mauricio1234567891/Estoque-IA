@@ -711,3 +711,15 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
+
+async function verifyPendingSandboxCheckout() {
+  if (!mpTestMode || !mpTestTenantId || !mpPlans.PRO) return;
+  const {rows:[tenant]} = await db.query('SELECT billing_checkout_id FROM tenants WHERE id=$1 AND provider_subscription_id IS NULL AND billing_last_charge_at IS NULL', [mpTestTenantId]);
+  if (!tenant?.billing_checkout_id) return;
+  const ref = mpTestTenantId + ':' + tenant.billing_checkout_id;
+  const result = await mpRequest('/preapproval/search?' + new URLSearchParams({preapproval_plan_id:mpPlans.PRO,limit:'50'}));
+  const rows = result.results;
+  const complete = Array.isArray(rows) && rows.length === Number(result.paging?.total) && rows.every(row=>typeof row.external_reference === 'string');
+  console.info('ESTOQUE_RESET_QA ' + JSON.stringify({attempt:tenant.billing_checkout_id,complete,matched:complete && rows.some(row=>row.external_reference===ref)}));
+}
+void verifyPendingSandboxCheckout().catch(()=>console.info('ESTOQUE_RESET_QA ERROR'));
