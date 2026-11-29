@@ -1,10 +1,10 @@
 # Rascunhos para revisão — Estoque IA
 
-Antes de publicar, confirmar a identificação fiscal e o endereço de atendimento do fornecedor, os prazos de retenção, os operadores e locais de tratamento, a rotina de exportação e exclusão e o procedimento de arrependimento e reembolso.
+Antes de publicar, confirmar o CPF e o endereço físico do fornecedor para a identificação no site, os prazos de retenção, os operadores e locais de tratamento, a rotina de exportação e exclusão e o procedimento de arrependimento e reembolso.
 
 ## Termos de Uso
 
-O Estoque IA é um serviço de gestão de estoque, vendas, PDV e indicadores, oferecido por Mauricio Nunes Dias. Para suporte, escreva para diassmauricio@yahoo.com.br.
+O Estoque IA é um serviço de gestão de estoque, vendas, PDV e indicadores, oferecido por Mauricio Nunes Dias, pessoa física. O atendimento é exclusivamente online, pelo e-mail diassmauricio@yahoo.com.br.
 
 O teste gratuito dura 14 dias e pode ser iniciado sem cartão. A contratação de um plano pago exige confirmação do cliente. O checkout informa o preço e a periodicidade mensal antes da confirmação. As cobranças recorrentes são processadas pelo Mercado Pago.
 
