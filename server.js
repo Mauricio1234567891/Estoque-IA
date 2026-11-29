@@ -756,3 +756,16 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
+
+async function checkCommercialOffers() {
+  if (mpTestMode || mpEnabled) return;
+  const seller = await mpRequest('/users/me');
+  if (!seller?.id || String(seller.id) === '3694873518') throw Error('seller');
+  const results = await Promise.all(Object.keys(PUBLIC_PLANS).map(async plan => {
+    try { return [plan, mpPlans[plan] && await mpPlanMatchesOffer(plan) ? 'MATCH' : 'MISMATCH']; }
+    catch (error) { return [plan, error instanceof MercadoPagoError ? 'HTTP_' + error.status : 'NETWORK_ERROR']; }
+  }));
+  console.info('ESTOQUE_PROD_VERIFY ' + JSON.stringify(Object.fromEntries(results)));
+}
+void checkCommercialOffers().catch(error => console.info('ESTOQUE_PROD_VERIFY ' +
+  (error instanceof MercadoPagoError ? 'SELLER_HTTP_' + error.status : 'SELLER_NOT_VERIFIED')));
