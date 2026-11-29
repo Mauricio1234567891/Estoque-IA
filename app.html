@@ -38,9 +38,9 @@
 <div id="subscriptionModal" class="card hidden">
   <div class="top"><div><span class="eyebrow">PLANOS ESTOQUE IA</span><h2>Escolha sua assinatura</h2></div><button class="secondary" style="width:auto" onclick="$('subscriptionModal').classList.add('hidden')">Fechar</button></div>
   <div class="products" style="margin-top:14px">
-    <button class="prod" onclick="checkoutPlan('BASICO')"><b>Básico</b><br><strong>R$ 49,90/mês</strong><br><span class="muted">500 produtos · 2 usuários · 1 filial</span></button>
-    <button class="prod" onclick="checkoutPlan('PRO')"><b>PRO</b><br><strong>R$ 99,90/mês</strong><br><span class="muted">5.000 produtos · 10 usuários · 5 filiais</span></button>
-    <button class="prod" onclick="checkoutPlan('PREMIUM')"><b>Premium</b><br><strong>R$ 199,90/mês</strong><br><span class="muted">50.000 produtos · 50 usuários · 30 filiais</span></button>
+    <button class="prod" data-billing-plan="BASICO" onclick="checkoutPlan('BASICO')"><b>Básico</b><br><strong>R$ 49,90/mês</strong><br><span class="muted">500 produtos · 2 usuários · 1 filial</span></button>
+    <button class="prod" data-billing-plan="PRO" onclick="checkoutPlan('PRO')"><b>PRO</b><br><strong>R$ 99,90/mês</strong><br><span class="muted">5.000 produtos · 10 usuários · 5 filiais</span></button>
+    <button class="prod" data-billing-plan="PREMIUM" onclick="checkoutPlan('PREMIUM')"><b>Premium</b><br><strong>R$ 199,90/mês</strong><br><span class="muted">50.000 produtos · 50 usuários · 30 filiais</span></button>
   </div>
   <div id="paymentBrickContainer" style="margin-top:16px"></div>
   <p id="billingMsg" class="muted" role="status" aria-live="polite"></p>
@@ -99,7 +99,7 @@ let token=localStorage.getItem('v12_token')||'',refreshToken=localStorage.getIte
   let mp=null;
   let bricksBuilder=null;
 let cardPaymentBrickController=null;
-let selectedBillingPlan=null;
+let availableBillingPlans = [];
 let isBillingAdmin=false;
 
 async function initMercadoPago(){
@@ -120,7 +120,10 @@ async function initMercadoPago(){
       locale:'pt-BR'
     });
 
-    console.log('Mercado Pago inicializado');
+    availableBillingPlans = Array.isArray(cfg.available_plans) ? cfg.available_plans : [];
+    for (const button of document.querySelectorAll('[data-billing-plan]')) {
+      button.classList.toggle('hidden', !availableBillingPlans.includes(button.dataset.billingPlan));
+    }
   }catch(e){
     console.error('Erro ao inicializar Mercado Pago:',e.message);
   }
@@ -142,7 +145,6 @@ async function initMercadoPago(){
     PREMIUM:199.90
   };
 
-  selectedBillingPlan=plan;
   msg.textContent='Carregando pagamento...';
 
   try{
@@ -181,7 +183,7 @@ async function initMercadoPago(){
     const result=await call('/billing/checkout',{
       method:'POST',
       body:JSON.stringify({
-        plan:selectedBillingPlan,
+        plan,
         card_token_id:cardTokenId
       })
     });
@@ -277,7 +279,7 @@ async function loadSubscription(){
  try{
    const [s] = await Promise.all([call('/billing/subscription'), billingReady]);
    const linked = Boolean(s.provider_subscription_id && s.billing_provider === 'MERCADO_PAGO');
-   $('subAction').classList.toggle('hidden', !isBillingAdmin || !mp ||
+   $('subAction').classList.toggle('hidden', !isBillingAdmin || !mp || !availableBillingPlans.length ||
      s.checkout_in_progress || !s.can_checkout);
    $('subSync').classList.toggle('hidden', !isBillingAdmin || !linked || s.checkout_in_progress);
    $('subCancel').classList.toggle('hidden', !isBillingAdmin || !linked ||
@@ -313,7 +315,10 @@ function openSubscription(){$('subscriptionModal').classList.remove('hidden');$(
 async function checkoutPlan(plan){
   const m=$('billingMsg');
 
-  selectedBillingPlan=plan;
+  if (!availableBillingPlans.includes(plan)) {
+    m.textContent='Este plano ainda não está disponível para contratação.';
+    return;
+  }
   m.textContent='Preparando pagamento do plano '+plan+'...';
 
   await renderPaymentBrick(plan);
