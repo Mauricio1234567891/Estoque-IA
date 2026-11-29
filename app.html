@@ -42,8 +42,8 @@
     <button class="prod" onclick="checkoutPlan('PRO')"><b>PRO</b><br><strong>R$ 99,90/mês</strong><br><span class="muted">5.000 produtos · 10 usuários · 5 filiais</span></button>
     <button class="prod" onclick="checkoutPlan('PREMIUM')"><b>Premium</b><br><strong>R$ 199,90/mês</strong><br><span class="muted">50.000 produtos · 50 usuários · 30 filiais</span></button>
   </div>
-  <p id="billingMsg" class="muted"></p>
   <div id="paymentBrickContainer" style="margin-top:16px"></div>
+  <p id="billingMsg" class="muted" role="status" aria-live="polite"></p>
 </div>
 <div class="two"><div><div class="card"><h2>PDV conectado</h2><div class="row"><input id="search" placeholder="Buscar SKU, EAN ou produto" oninput="renderProducts()"><select id="branch" style="width:auto"></select></div><div id="products" class="products" style="margin-top:14px"></div></div>
 <div class="card"><h2>Novo produto</h2><div class="form twoform"><input id="sku" placeholder="SKU"><input id="barcode" placeholder="EAN"><input id="name" placeholder="Produto"><input id="price" type="number" step=".01" placeholder="Preço"><input id="cost" type="number" step=".01" placeholder="Custo"><input id="stock" type="number" step=".001" placeholder="Estoque"><input id="min" type="number" step=".001" placeholder="Mínimo"><button onclick="addProduct()">Cadastrar produto</button></div></div></div>
@@ -196,13 +196,17 @@ async function initMercadoPago(){
 
   }catch(e){
     console.error('Erro ao criar assinatura:',e);
-    msg.textContent='Não foi possível criar a assinatura: '+e.message;
+    msg.textContent='Não foi possível confirmar a assinatura: '+e.message;
+    msg.scrollIntoView({block:'nearest'});
     throw e;
   }
 },
         onError:(error)=>{
           console.error('Mercado Pago Brick:',error);
-          msg.textContent='Erro ao carregar o pagamento.';
+          if (!msg.textContent.startsWith('Não foi possível confirmar a assinatura:')) {
+            msg.textContent='O formulário de pagamento encontrou um erro.';
+            msg.scrollIntoView({block:'nearest'});
+          }
         }
       }
     };
