@@ -11,8 +11,12 @@ import path from 'path';
 import {fileURLToPath} from 'url';
 const supabaseDatabaseUrl = process.env.SUPABASE_DATABASE_URL;
 const production = process.env.NODE_ENV === 'production';
-let connectionString = process.env.DATABASE_URL;
-let ssl = production ? { rejectUnauthorized: false } : undefined;
+const renderDatabase = {
+  connectionString: process.env.DATABASE_URL,
+  ssl: production ? { rejectUnauthorized: false } : undefined,
+};
+const useSupabase = process.env.USE_SUPABASE_DATABASE === 'true';
+let supabaseDatabase;
 if (supabaseDatabaseUrl) {
   const url = new URL(supabaseDatabaseUrl);
   const supabaseHost = /^db\.[a-z0-9]+\.supabase\.co$|^[a-z0-9-]+\.pooler\.supabase\.com$/;
@@ -24,19 +28,58 @@ if (supabaseDatabaseUrl) {
   for (const parameter of [...url.searchParams.keys()]) {
     if (/^ssl/i.test(parameter)) url.searchParams.delete(parameter);
   }
-  connectionString = url.toString();
-  const ca = process.env.SUPABASE_DATABASE_CA;
-  ssl = ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
+  const ca = process.env.SUPABASE_DATABASE_CA || "-----BEGIN CERTIFICATE-----\nMIIDxDCCAqygAwIBAgIUbLxMod62P2ktCiAkxnKJwtE9VPYwDQYJKoZIhvcNAQEL\nBQAwazELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5l\ndyBDYXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJh\nc2UgUm9vdCAyMDIxIENBMB4XDTIxMDQyODEwNTY1M1oXDTMxMDQyNjEwNTY1M1ow\nazELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5ldyBD\nYXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJhc2Ug\nUm9vdCAyMDIxIENBMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqQXW\nQyHOB+qR2GJobCq/CBmQ40G0oDmCC3mzVnn8sv4XNeWtE5XcEL0uVih7Jo4Dkx1Q\nDmGHBH1zDfgs2qXiLb6xpw/CKQPypZW1JssOTMIfQppNQ87K75Ya0p25Y3ePS2t2\nGtvHxNjUV6kjOZjEn2yWEcBdpOVCUYBVFBNMB4YBHkNRDa/+S4uywAoaTWnCJLUi\ncvTlHmMw6xSQQn1UfRQHk50DMCEJ7Cy1RxrZJrkXXRP3LqQL2ijJ6F4yMfh+Gyb4\nO4XajoVj/+R4GwywKYrrS8PrSNtwxr5StlQO8zIQUSMiq26wM8mgELFlS/32Uclt\nNaQ1xBRizkzpZct9DwIDAQABo2AwXjALBgNVHQ8EBAMCAQYwHQYDVR0OBBYEFKjX\nuXY32CztkhImng4yJNUtaUYsMB8GA1UdIwQYMBaAFKjXuXY32CztkhImng4yJNUt\naUYsMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAB8spzNn+4VU\ntVxbdMaX+39Z50sc7uATmus16jmmHjhIHz+l/9GlJ5KqAMOx26mPZgfzG7oneL2b\nVW+WgYUkTT3XEPFWnTp2RJwQao8/tYPXWEJDc0WVQHrpmnWOFKU/d3MqBgBm5y+6\njB81TU/RG2rVerPDWP+1MMcNNy0491CTL5XQZ7JfDJJ9CCmXSdtTl4uUQnSuv/Qx\nCea13BX2ZgJc7Au30vihLhub52De4P/4gonKsNHYdbWjg7OWKwNv/zitGDVDB9Y2\nCMTyZKG3XEu5Ghl1LEnI3QmEKsqaCLv12BnVjbkSeZsMnevJPs1Ye6TjjJwdik5P\no/bKiIz+Fq8=\n-----END CERTIFICATE-----\n";
+  supabaseDatabase = { connectionString: url.toString(), ssl: { rejectUnauthorized: true, ca }, connectionTimeoutMillis: 10000 };
 }
-if (production && (!connectionString || !process.env.JWT_SECRET)) {
+const accountDatabase = useSupabase ? supabaseDatabase : renderDatabase;
+if (!accountDatabase || (production && (!accountDatabase.connectionString || !process.env.JWT_SECRET))) {
   throw new Error('Database connection and JWT_SECRET are required in production.');
 }
 const { Pool } = pg;
-const db = new Pool({ connectionString, ssl });
+const db = new Pool(accountDatabase);
 const app = express();
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 async function migrate(){await db.query('CREATE TABLE IF NOT EXISTS schema_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');for(const f of ['001_init.sql','002_v11.sql','003_v12.sql','004_billing_sync.sql']){const done=(await db.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[f])).rowCount;if(done)continue;const sql=fs.readFileSync(path.join(__dirname,f),'utf8');const c=await db.connect();try{await c.query('BEGIN');await c.query(sql);await c.query('INSERT INTO schema_migrations(filename) VALUES($1)',[f]);await c.query('COMMIT')}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}}
 await migrate();
+
+async function verifyDatabaseCopy(pool) {
+  const connection = await pool.connect();
+  try {
+    await connection.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    await connection.query("SET LOCAL TIME ZONE 'UTC'");
+    await connection.query("SET LOCAL statement_timeout = '15s'");
+    const tables = (await connection.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename COLLATE \"C\"")).rows;
+    const result = {};
+    for (const {tablename} of tables) {
+      const table = 'public."' + tablename.replaceAll('"', '""') + '"';
+      const expression = tablename === 'schema_migrations' ? 'filename' : 'to_jsonb(t)::text';
+      const {rows:[check]} = await connection.query(
+        'SELECT count(*)::text AS count, md5(coalesce(string_agg(md5(body), \'\' ORDER BY body COLLATE "C"), \'\')) AS digest ' +
+        'FROM (SELECT ' + expression + ' AS body FROM ' + table + ' t) rows'
+      );
+      result[tablename] = check;
+    }
+    return result;
+  } finally {
+    await connection.query('ROLLBACK').catch(() => {});
+    connection.release();
+  }
+}
+async function runSupabasePreflight() {
+  const target = new Pool(supabaseDatabase);
+  try {
+    const [source, destination] = await Promise.all([verifyDatabaseCopy(db), verifyDatabaseCopy(target)]);
+    const tables = [...new Set([...Object.keys(source), ...Object.keys(destination)])];
+    const differences = tables.filter(table => JSON.stringify(source[table]) !== JSON.stringify(destination[table]));
+    console.info('ESTOQUE_SUPABASE_PREFLIGHT ' + JSON.stringify({tables:tables.length,differences,counts:Object.fromEntries(tables.map(table=>[table,[source[table]?.count,destination[table]?.count]]))}));
+  } catch (error) {
+    console.error('ESTOQUE_SUPABASE_PREFLIGHT_FAILED ' + (String(error.code || '').match(/^[A-Z0-9_]{1,70}$/)?.[0] || 'UNKNOWN'));
+  } finally {
+    await target.end();
+  }
+}
+if (supabaseDatabase && !useSupabase) void runSupabasePreflight();
+
 app.use(cors({origin:process.env.CORS_ORIGIN?.split(',')||true})); app.use(express.json({limit:'1mb'}));
 const secret=process.env.JWT_SECRET||'DEV_ONLY_CHANGE_ME';
 const token=u=>jwt.sign({sub:u.id||u.sub,tenant_id:u.tenant_id,role:u.role,name:u.name},secret,{expiresIn:'15m'});
