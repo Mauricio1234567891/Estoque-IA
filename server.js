@@ -126,7 +126,10 @@ const mpPlans = {
   PRO: process.env.MP_PLAN_PRO_ID,
   PREMIUM: process.env.MP_PLAN_PREMIUM_ID
 };
-const mpEnabled = process.env.MP_CHECKOUT_ENABLED === 'true' &&
+const mpTestMode = process.env.MP_TEST_MODE === 'true';
+const mpTestTenantId = process.env.MP_TEST_TENANT_ID;
+const mpCheckoutAllowed = tenantId => !mpTestMode || (Boolean(mpTestTenantId) && tenantId === mpTestTenantId);
+const mpEnabled = (!mpTestMode || Boolean(mpTestTenantId)) && process.env.MP_CHECKOUT_ENABLED === 'true' &&
   Boolean(process.env.MP_ACCESS_TOKEN && process.env.MP_PUBLIC_KEY &&
     process.env.MP_WEBHOOK_SECRET && Object.values(mpPlans).some(Boolean));
 
@@ -257,7 +260,7 @@ app.get('/billing/subscription', auth, async (req, res, next) => {
        FROM tenants WHERE id=$1`, [req.user.tenant_id]
     );
     if (!tenant) return res.status(404).json({ error: 'tenant_not_found' });
-    res.json({ ...tenant, limits: PLAN_LIMITS[tenant.plan] ?? PLAN_LIMITS.BASICO });
+    res.json({ ...tenant, can_checkout: tenant.can_checkout && mpCheckoutAllowed(req.user.tenant_id), limits: PLAN_LIMITS[tenant.plan] ?? PLAN_LIMITS.BASICO });
   } catch (error) {
     next(error);
   }
@@ -265,6 +268,7 @@ app.get('/billing/subscription', auth, async (req, res, next) => {
 
 app.post('/billing/checkout', auth, role('ADMIN'), async (req, res, next) => {
   if (!mpEnabled) return res.status(503).json({ error: 'billing_not_configured' });
+  if (!mpCheckoutAllowed(req.user.tenant_id)) return res.status(403).json({ error: 'checkout_test_tenant_only' });
   const input = z.object({
     plan: z.enum(['BASICO', 'PRO', 'PREMIUM']),
     card_token_id: z.string().min(1).max(512)
