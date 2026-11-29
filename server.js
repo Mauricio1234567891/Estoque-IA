@@ -698,3 +698,34 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
+
+async function compareSandboxScopes() {
+  if (process.env.MP_TEST_MODE !== 'true' || process.env.MP_CHECKOUT_ENABLED !== 'false' ||
+      !process.env.MP_ACCESS_TOKEN || !mpPlans.PRO) return;
+  await Promise.all(['plan', 'subscription'].flatMap(kind => [true, false].map(async staged => {
+    const id = kind === 'plan' ? mpPlans.PRO : '9675140bd88f4f52a23bfd4acb94aca7';
+    const endpoint = kind === 'plan' ? '/preapproval_plan/' : '/preapproval/';
+    let result = 'NETWORK_ERROR';
+    try {
+      const response = await fetch('https://api.mercadopago.com' + endpoint + encodeURIComponent(id), {
+        headers: {Authorization: 'Bearer ' + process.env.MP_ACCESS_TOKEN, ...(staged ? {'X-scope':'stage'} : {})},
+        signal: AbortSignal.timeout(10000)
+      });
+      result = String(response.status);
+      const data = await response.json().catch(() => null);
+      if (response.ok) {
+        const recurring = data?.auto_recurring;
+        result += ' ' + JSON.stringify({sameId:data?.id===id,active:kind==='plan'?data?.status==='active':data?.status==='authorized',
+          monthlyBRL:recurring?.currency_id==='BRL' && recurring.frequency===1 && recurring.frequency_type==='months',
+          priceMatches: recurring?.transaction_amount===PUBLIC_PLANS.PRO.amount,
+          samePlan: data?.preapproval_plan_id===mpPlans.PRO});
+      } else {
+        for (const key of ['error','code']) {
+          if (typeof data?.[key] === 'string' && /^[a-z0-9_-]{1,70}$/i.test(data[key])) result += ' ' + data[key];
+        }
+      }
+    } catch {}
+    console.info('ESTOQUE_SCOPE_QA ' + kind + ' ' + (staged?'STAGE':'DEFAULT') + ' ' + result);
+  })));
+}
+void compareSandboxScopes();
