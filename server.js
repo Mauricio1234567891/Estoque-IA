@@ -389,11 +389,20 @@ app.post('/webhooks/mercadopago', async (req, res) => {
   const digest = signature.get('v1');
   if (typeof id !== 'string' || !/^[\da-z-]{1,128}$/i.test(id) || !requestId ||
       !/^\d{1,16}$/.test(timestamp ?? '') || !/^[a-f\d]{64}$/i.test(digest ?? '')) {
+    console.info('[Mercado Pago webhook] invalid signature fields', JSON.stringify({
+      dataId: typeof id === 'string' && /^[\da-z-]{1,128}$/i.test(id),
+      requestId: Boolean(requestId),
+      timestamp: /^\d{1,16}$/.test(timestamp ?? ''),
+      digest: /^[a-f\d]{64}$/i.test(digest ?? ''),
+    }));
     return res.sendStatus(401);
   }
   const manifest = `id:${id.toLowerCase()};request-id:${requestId};ts:${timestamp};`;
   const expected = crypto.createHmac('sha256', process.env.MP_WEBHOOK_SECRET).update(manifest).digest();
-  if (!crypto.timingSafeEqual(Buffer.from(digest, 'hex'), expected)) return res.sendStatus(401);
+  if (!crypto.timingSafeEqual(Buffer.from(digest, 'hex'), expected)) {
+    console.info('[Mercado Pago webhook] signature mismatch');
+    return res.sendStatus(401);
+  }
 
   try {
     const invoice = type === 'subscription_authorized_payment'
