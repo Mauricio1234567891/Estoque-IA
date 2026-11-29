@@ -47,7 +47,7 @@
 </div>
 <div class="two"><div><div class="card"><h2>PDV conectado</h2><div class="row"><input id="search" placeholder="Buscar SKU, EAN ou produto" oninput="renderProducts()"><select id="branch" style="width:auto"></select></div><div id="products" class="products" style="margin-top:14px"></div></div>
 <div class="card"><h2>Novo produto</h2><div class="form twoform"><input id="sku" placeholder="SKU"><input id="barcode" placeholder="EAN"><input id="name" placeholder="Produto"><input id="price" type="number" step=".01" placeholder="Preço"><input id="cost" type="number" step=".01" placeholder="Custo"><input id="stock" type="number" step=".001" placeholder="Estoque"><input id="min" type="number" step=".001" placeholder="Mínimo"><button onclick="addProduct()">Cadastrar produto</button></div></div></div>
-<div><div class="card"><h2>Carrinho</h2><div id="cart"></div><h2 id="total">R$ 0</h2><select id="pay"><option>Dinheiro</option><option>Pix</option><option>Débito</option><option>Crédito</option></select><button style="margin-top:10px" onclick="checkout()">Finalizar venda</button><p id="saleMsg" class="muted"></p></div><div class="card"><h2>Últimas vendas</h2><div style="overflow:auto"><table><thead><tr><th>Data</th><th>Operador</th><th>Pagamento</th><th>Total</th></tr></thead><tbody id="history"></tbody></table></div></div></div></div>
+<div><div class="card"><h2>Carrinho</h2><div id="cart"></div><h2 id="total">R$ 0</h2><select id="pay"><option>Dinheiro</option><option>Pix</option><option>Débito</option><option>Crédito</option></select><button style="margin-top:10px" onclick="checkout()">Finalizar venda</button><p id="saleMsg" class="muted"></p></div><div class="card"><h2>Últimas vendas</h2><div style="overflow:auto"><table><thead><tr><th>Data</th><th>Operador</th><th>Pagamento</th><th>Total</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="history"></tbody></table></div><p id="historyMsg" class="muted" role="status"></p></div></div></div>
 <section class="card" aria-labelledby="inventoryTitle">
   <h2 id="inventoryTitle">Posição de estoque</h2>
   <p class="muted">Saldo consolidado da empresa. O histórico mostra a filial registrada em cada movimento.</p>
@@ -315,7 +315,50 @@ async function checkoutPlan(plan){
   await renderPaymentBrick(plan);
   }
 
-async function boot(){try{const [me,b,p,d,h]=await Promise.all([call('/me'),call('/branches'),call('/products'),call('/reports/dashboard'),call('/sales')]);$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.user.name+' · '+me.user.role+' · '+me.tenant.name;$('branch').innerHTML=b.map(x=>`<option value="${x.id}">${x.name}</option>`).join('');products=p;$('rev').textContent=br(d.revenue);$('sales').textContent=d.sales;$('ticket').textContent=br(d.ticket);$('low').textContent=d.low_stock;$('history').innerHTML=h.map(x=>`<tr><td>${new Date(x.created_at).toLocaleString('pt-BR')}</td><td>${x.user_name}</td><td>${x.payment_method}</td><td>${br(x.total)}</td></tr>`).join('');isBillingAdmin=me.user.role==='ADMIN';$('offlineImport').classList.toggle('hidden',!isBillingAdmin);renderProducts();renderCart();loadSubscription();refreshInventory()}catch(e){localStorage.removeItem('v12_token');localStorage.removeItem('v12_refresh');token='';refreshToken='';$('auth').classList.remove('hidden');$('app').classList.add('hidden')}}
+function renderSaleHistory(sales, role) {
+  const canCancel = ['ADMIN', 'GERENTE'].includes(role);
+  const rows = sales.map(sale => {
+    const row = document.createElement('tr');
+    for (const value of [
+      new Date(sale.created_at).toLocaleString('pt-BR'), sale.user_name,
+      sale.payment_method, br(sale.total),
+      ({ COMPLETED: 'Concluída', CANCELLED: 'Estornada' })[sale.status] || sale.status,
+    ]) {
+      row.insertCell().textContent = value;
+    }
+    const actions = row.insertCell();
+    if (canCancel && sale.status === 'COMPLETED') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = 'Estornar venda';
+      button.addEventListener('click', () => cancelSale(sale, button));
+      actions.append(button);
+    }
+    return row;
+  });
+  $('history').replaceChildren(...rows);
+}
+
+async function cancelSale(sale, button) {
+  if (!window.confirm('Estornar esta venda e devolver os itens ao estoque? A devolução de valores deve ser feita pelo meio de pagamento.')) return;
+  const message = $('historyMsg');
+  button.disabled = true;
+  message.textContent = '';
+  try {
+    await call('/sales/' + encodeURIComponent(sale.id) + '/cancel', { method:'POST' });
+    await boot();
+    message.textContent = 'Venda estornada. O saldo foi devolvido ao estoque.';
+  } catch (error) {
+    message.textContent = error.message === 'sale_not_found'
+      ? 'A venda já foi estornada ou não está mais disponível.'
+      : 'Não foi possível estornar a venda. Atualize a página e tente novamente.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function boot(){try{const [me,b,p,d,h]=await Promise.all([call('/me'),call('/branches'),call('/products'),call('/reports/dashboard'),call('/sales')]);$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.user.name+' · '+me.user.role+' · '+me.tenant.name;$('branch').innerHTML=b.map(x=>`<option value="${x.id}">${x.name}</option>`).join('');products=p;$('rev').textContent=br(d.revenue);$('sales').textContent=d.sales;$('ticket').textContent=br(d.ticket);$('low').textContent=d.low_stock;renderSaleHistory(h, me.user.role);isBillingAdmin=me.user.role==='ADMIN';$('offlineImport').classList.toggle('hidden',!isBillingAdmin);renderProducts();renderCart();loadSubscription();refreshInventory()}catch(e){localStorage.removeItem('v12_token');localStorage.removeItem('v12_refresh');token='';refreshToken='';$('auth').classList.remove('hidden');$('app').classList.add('hidden')}}
 const formatStockQuantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 let inventoryPage = 1;
 let inventoryFilters = new URLSearchParams();
