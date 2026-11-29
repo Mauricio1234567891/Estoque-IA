@@ -698,21 +698,3 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
-
-async function identifyTestSeller() {
-  if (process.env.MP_TEST_MODE !== 'true' || process.env.MP_CHECKOUT_ENABLED !== 'false' || !process.env.MP_ACCESS_TOKEN) return;
-  for (const staged of [true, false]) {
-    try {
-      const response = await fetch('https://api.mercadopago.com/users/me', {
-        headers: { Authorization: 'Bearer ' + process.env.MP_ACCESS_TOKEN, ...(staged ? { 'X-scope': 'stage' } : {}) },
-        signal: AbortSignal.timeout(10000),
-      });
-      const account = response.ok ? await response.json() : null;
-      console.info('ESTOQUE_SELLER_QA ' + (staged ? 'STAGE' : 'DEFAULT') + ' ' + response.status + ' ' +
-        (account?.id ? (String(account.id) === '3694873518' ? 'MATCH' : 'DIFFERENT') : 'UNKNOWN'));
-    } catch {
-      console.info('ESTOQUE_SELLER_QA ' + (staged ? 'STAGE' : 'DEFAULT') + ' CONNECTION_ERROR');
-    }
-  }
-}
-void identifyTestSeller();
