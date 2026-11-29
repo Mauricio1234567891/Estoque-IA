@@ -137,8 +137,11 @@ const mpPlans = {
 };
 const mpTestMode = process.env.MP_TEST_MODE === 'true';
 const mpTestTenantId = process.env.MP_TEST_TENANT_ID;
-const mpCheckoutAllowed = tenantId => !mpTestMode || (Boolean(mpTestTenantId) && tenantId === mpTestTenantId);
-const mpEnabled = (mpTestMode ? Boolean(mpTestTenantId) : process.env.MP_COMMERCIAL_CHECKOUT_ENABLED === 'true') && process.env.MP_CHECKOUT_ENABLED === 'true' &&
+const mpBillingAllowed = tenantId => mpTestMode
+  ? Boolean(mpTestTenantId) && tenantId === mpTestTenantId
+  : tenantId !== mpTestTenantId;
+const mpEnabled = Boolean(mpTestTenantId) &&
+  (mpTestMode || process.env.MP_COMMERCIAL_CHECKOUT_ENABLED === 'true') && process.env.MP_CHECKOUT_ENABLED === 'true' &&
   Boolean(process.env.MP_ACCESS_TOKEN && process.env.MP_PUBLIC_KEY &&
     process.env.MP_WEBHOOK_SECRET && Object.values(mpPlans).some(Boolean));
 
@@ -208,7 +211,8 @@ const mpStatus = new Map([
 async function syncMpSubscription(data) {
   const [tenantId, checkoutId, ...extra] = String(data.external_reference ?? '').split(':');
   if (!z.string().uuid().safeParse(tenantId).success || extra.length ||
-    typeof data.id !== 'string' || !data.id || !mpStatus.has(data.status)) return null;
+    typeof data.id !== 'string' || !data.id || !mpStatus.has(data.status) ||
+    !mpBillingAllowed(tenantId)) return null;
 
   const client = await db.connect();
   try {
@@ -285,7 +289,7 @@ app.get('/billing/subscription', auth, async (req, res, next) => {
        FROM tenants WHERE id=$1`, [req.user.tenant_id]
     );
     if (!tenant) return res.status(404).json({ error: 'tenant_not_found' });
-    res.json({ ...tenant, can_checkout: tenant.can_checkout && mpCheckoutAllowed(req.user.tenant_id), limits: PLAN_LIMITS[tenant.plan] ?? PLAN_LIMITS.BASICO });
+    res.json({ ...tenant, can_checkout: tenant.can_checkout && mpBillingAllowed(req.user.tenant_id), limits: PLAN_LIMITS[tenant.plan] ?? PLAN_LIMITS.BASICO });
   } catch (error) {
     next(error);
   }
@@ -293,7 +297,7 @@ app.get('/billing/subscription', auth, async (req, res, next) => {
 
 app.post('/billing/checkout', auth, role('ADMIN'), async (req, res, next) => {
   if (!mpEnabled) return res.status(503).json({ error: 'billing_not_configured' });
-  if (!mpCheckoutAllowed(req.user.tenant_id)) return res.status(403).json({ error: 'checkout_test_tenant_only' });
+  if (!mpBillingAllowed(req.user.tenant_id)) return res.status(403).json({ error: 'checkout_test_tenant_only' });
   const input = z.object({
     plan: z.enum(['BASICO', 'PRO', 'PREMIUM']),
     card_token_id: z.string().min(1).max(512)
@@ -378,6 +382,7 @@ async function billingSubscriptionId(tenantId) {
 }
 
 const billingUpdate = cancel => async (req, res, next) => {
+  if (!mpBillingAllowed(req.user.tenant_id)) return res.status(403).json({ error: 'billing_environment_mismatch' });
   if (!process.env.MP_ACCESS_TOKEN) return res.status(503).json({ error: 'billing_not_configured' });
   try {
     const id = await billingSubscriptionId(req.user.tenant_id);
