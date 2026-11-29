@@ -154,7 +154,14 @@ async function mpRequest(endpoint, method = 'GET', body) {
     const details = await response.json().catch(() => null);
     const code = [details?.code, details?.error, details?.cause?.[0]?.code]
       .find(value => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/i.test(value));
-    if (mpTestMode) console.warn('[Mercado Pago homologação]', method, response.status, code || 'sem_codigo');
+    if (mpTestMode) {
+      const message = typeof details?.message === 'string' ? details.message : '';
+      const reason = [
+        ['status', /status/i], ['cancelamento', /cancel/i], ['permissao', /permission|unauthoriz|forbid/i],
+        ['ambiente', /sandbox|\btest\b|production/i], ['estado', /state|already/i],
+      ].filter(([, pattern]) => pattern.test(message)).map(([label]) => label);
+      console.warn('[Mercado Pago homologação]', method, response.status, code || 'sem_codigo', reason.join(',') || 'sem_categoria');
+    }
     throw new MercadoPagoError(response.status);
   }
   return response.json();
