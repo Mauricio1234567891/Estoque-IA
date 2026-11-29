@@ -711,3 +711,24 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
+
+async function reconcileTestReadOnly() {
+  if (!mpTestMode || !mpTestTenantId || !mpPlans.PRO) return;
+  const {rows:[tenant]} = await db.query('SELECT billing_checkout_id FROM tenants WHERE id=$1', [mpTestTenantId]);
+  if (!tenant?.billing_checkout_id) return console.info('ESTOQUE_MP_RECON NO_RESERVATION');
+  const ref = mpTestTenantId + ':' + tenant.billing_checkout_id;
+  let scanned = 0;
+  const matches = [];
+  let total = 0;
+  do {
+    const params = new URLSearchParams({preapproval_plan_id:mpPlans.PRO,limit:'50',offset:String(scanned)});
+    const page = await mpRequest('/preapproval/search?' + params);
+    const rows = page.results;
+    total = Number(page.paging?.total);
+    if (!Array.isArray(rows) || !Number.isSafeInteger(total) || total < 0 || (!rows.length && scanned < total)) throw Error('incomplete');
+    matches.push(...rows.filter(row=>row.external_reference===ref).map(row=>row.status));
+    scanned += rows.length;
+  } while (scanned < total && scanned < 500);
+  console.info('ESTOQUE_MP_RECON ' + JSON.stringify({scanned,total,matches,complete:scanned===total}));
+}
+void reconcileTestReadOnly().catch(error=>console.info('ESTOQUE_MP_RECON ERROR ' + (error instanceof MercadoPagoError ? error.status : 'OTHER')));
