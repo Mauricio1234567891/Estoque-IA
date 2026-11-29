@@ -711,3 +711,15 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
+
+async function inspectTestCheckout() {
+  if (process.env.MP_TEST_MODE !== 'true' || !mpTestTenantId || !process.env.MP_TEST_PAYER_EMAIL || !mpPlans.PRO) return;
+  const {rows:[tenant]} = await db.query('SELECT billing_checkout_id FROM tenants WHERE id=$1', [mpTestTenantId]);
+  if (!tenant?.billing_checkout_id) return console.info('ESTOQUE_TEST_LOOKUP NO_RESERVATION');
+  const ref = mpTestTenantId + ':' + tenant.billing_checkout_id;
+  const filters = new URLSearchParams({payer_email:process.env.MP_TEST_PAYER_EMAIL,preapproval_plan_id:mpPlans.PRO,limit:'50'});
+  const data = await mpRequest('/preapproval/search?' + filters);
+  const rows = Array.isArray(data.results) ? data.results : [];
+  console.info('ESTOQUE_TEST_LOOKUP ' + JSON.stringify({matches:rows.filter(x=>x.external_reference===ref).map(x=>x.status),count:rows.length,total:data.paging?.total}));
+}
+void inspectTestCheckout().catch(e=>console.info('ESTOQUE_TEST_LOOKUP ERROR ' + (e instanceof MercadoPagoError ? e.status : 'OTHER')));
