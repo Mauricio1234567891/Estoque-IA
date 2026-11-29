@@ -738,35 +738,3 @@ app.use((error, req, res, next) => {
 });
 app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
 app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
-
-async function checkDuplicateSandboxWebhook() {
-  if (!mpTestMode || mpTestTenantId !== 'b8eb0030-8059-4fcd-824a-84a798473337') return;
-  const read = async () => (await db.query("SELECT status, provider_subscription_id, current_period_end, billing_last_charge_at, billing_provider_modified_at FROM tenants WHERE id=$1 AND billing_provider='MERCADO_PAGO'",[mpTestTenantId])).rows[0];
-  const before = await read();
-  if (before?.status !== 'ACTIVE' || !before.provider_subscription_id || !before.billing_last_charge_at || !process.env.MP_WEBHOOK_SECRET) throw Error('not ready');
-  const id = before.provider_subscription_id;
-  const remote = await mpRequest(mpSubscriptionPath(id));
-  if (remote.id !== id || remote.status !== 'authorized' || remote.preapproval_plan_id !== mpPlans.PRO || String(remote.external_reference).split(':')[0] !== mpTestTenantId ||
-      mpDate(remote.summarized?.last_charged_date)?.getTime() !== before.billing_last_charge_at.getTime() ||
-      !before.billing_provider_modified_at || mpDate(remote.last_modified)?.getTime() < before.billing_provider_modified_at.getTime()) throw Error('different event');
-  const server = app.listen(0, '127.0.0.1');
-  try {
-    await new Promise((resolve,reject) => {server.once('listening',resolve);server.once('error',reject);});
-    const requestId = crypto.randomUUID();
-    const ts = String(Date.now());
-    const signature = crypto.createHmac('sha256', process.env.MP_WEBHOOK_SECRET).update('id:'+id.toLowerCase()+';request-id:'+requestId+';ts:'+ts+';').digest('hex');
-    const statuses = [];
-    const same = [];
-    for (let i=0; i<2; i++) {
-      const response = await fetch('http://127.0.0.1:'+server.address().port+'/webhooks/mercadopago?data.id='+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json','x-request-id':requestId,'x-signature':'ts='+ts+',v1='+signature},body:JSON.stringify({type:'subscription_preapproval'}),signal:AbortSignal.timeout(15000)});
-      statuses.push(response.status);
-      await response.arrayBuffer();
-      const after = await read();
-      same.push(after?.status===before.status && after?.provider_subscription_id===id &&
-        after?.current_period_end?.getTime()===before.current_period_end?.getTime() &&
-        after?.billing_last_charge_at?.getTime()===before.billing_last_charge_at.getTime());
-    }
-    console.info('ESTOQUE_REPLAY_QA '+JSON.stringify({statuses,same,expires:before.current_period_end}));
-  } finally { server.close(); }
-}
-void checkDuplicateSandboxWebhook().catch(()=>console.info('ESTOQUE_REPLAY_QA BLOCKED'));
