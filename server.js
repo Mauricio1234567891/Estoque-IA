@@ -152,6 +152,19 @@ async function mpRequest(endpoint, method = 'GET', body) {
   return response.json();
 }
 
+async function mpPlanMatchesOffer(plan) {
+  const configuredId = mpPlans[plan];
+  const remote = await mpRequest('/preapproval_plan/' + encodeURIComponent(configuredId));
+  const recurring = remote?.auto_recurring;
+  return remote?.id === configuredId &&
+    remote.status === 'active' &&
+    recurring?.currency_id === 'BRL' &&
+    recurring.frequency === 1 &&
+    recurring.frequency_type === 'months' &&
+    Number.isFinite(recurring.transaction_amount) &&
+    Math.round(recurring.transaction_amount * 100) === Math.round(PUBLIC_PLANS[plan].amount * 100);
+}
+
 const mpSubscriptionPath = id => '/preapproval/' + encodeURIComponent(id);
 const mpDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value))
   ? new Date(value) : null;
@@ -262,6 +275,13 @@ app.post('/billing/checkout', auth, role('ADMIN'), async (req, res, next) => {
       [userId, tenant_id]
     );
     if (!user) return res.status(403).json({ error: 'forbidden' });
+    try {
+      if (!(await mpPlanMatchesOffer(plan))) {
+        return res.status(503).json({ error: 'plan_configuration_mismatch' });
+      }
+    } catch {
+      return res.status(502).json({ error: 'billing_provider_error' });
+    }
     payerEmail = process.env.MP_TEST_MODE === 'true' && process.env.MP_TEST_PAYER_EMAIL
       ? process.env.MP_TEST_PAYER_EMAIL : user.email;
 
