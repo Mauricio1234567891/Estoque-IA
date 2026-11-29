@@ -9,11 +9,31 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
-if (process.env.NODE_ENV === 'production' &&
-    (!process.env.DATABASE_URL || !process.env.JWT_SECRET)) {
-  throw new Error('DATABASE_URL and JWT_SECRET are required in production.');
+const supabaseDatabaseUrl = process.env.SUPABASE_DATABASE_URL;
+const production = process.env.NODE_ENV === 'production';
+let connectionString = process.env.DATABASE_URL;
+let ssl = production ? { rejectUnauthorized: false } : undefined;
+if (supabaseDatabaseUrl) {
+  const url = new URL(supabaseDatabaseUrl);
+  const supabaseHost = /^db\.[a-z0-9]+\.supabase\.co$|^[a-z0-9-]+\.pooler\.supabase\.com$/;
+  if (url.protocol !== 'postgresql:' || !supabaseHost.test(url.hostname) ||
+      (url.port && url.port !== '5432') || url.pathname !== '/postgres' ||
+      !url.username || !url.password) {
+    throw new Error('SUPABASE_DATABASE_URL must use a Supabase PostgreSQL connection on port 5432.');
+  }
+  for (const parameter of [...url.searchParams.keys()]) {
+    if (/^ssl/i.test(parameter)) url.searchParams.delete(parameter);
+  }
+  connectionString = url.toString();
+  const ca = process.env.SUPABASE_DATABASE_CA;
+  ssl = ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
 }
-const {Pool}=pg; const db=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.NODE_ENV==='production'?{rejectUnauthorized:false}:undefined}); const app=express();
+if (production && (!connectionString || !process.env.JWT_SECRET)) {
+  throw new Error('Database connection and JWT_SECRET are required in production.');
+}
+const { Pool } = pg;
+const db = new Pool({ connectionString, ssl });
+const app = express();
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 async function migrate(){await db.query('CREATE TABLE IF NOT EXISTS schema_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');for(const f of ['001_init.sql','002_v11.sql','003_v12.sql','004_billing_sync.sql']){const done=(await db.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[f])).rowCount;if(done)continue;const sql=fs.readFileSync(path.join(__dirname,f),'utf8');const c=await db.connect();try{await c.query('BEGIN');await c.query(sql);await c.query('INSERT INTO schema_migrations(filename) VALUES($1)',[f]);await c.query('COMMIT')}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}}
 await migrate();
