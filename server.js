@@ -747,7 +747,22 @@ app.get('/reports/inventory/:id/movements', auth, async (req, res, next) => {
 });
 
 app.get('/audit',auth,role('ADMIN'),async(req,res)=>res.json((await db.query('SELECT action,metadata,created_at FROM audit_logs WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 200',[req.user.tenant_id])).rows));
-app.get(['/', '/index.html'], (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+const providerCpf = process.env.LEGAL_PROVIDER_CPF?.trim() ?? '';
+const providerCpfDigits = /^(?:\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2})$/.test(providerCpf)
+  ? providerCpf.replace(/\D/g, '')
+  : '';
+
+app.get(['/', '/index.html'], (req, res) => {
+  const indexPath = path.join(__dirname, 'index.html');
+  if (process.env.LEGAL_PUBLISH_PROVIDER_CPF !== 'true' || !providerCpfDigits) {
+    return res.sendFile(indexPath);
+  }
+
+  const formattedCpf = providerCpfDigits.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  const providerHeading = '<strong>Prestador: Mauricio Nunes Dias</strong><br>';
+  const indexHtml = fs.readFileSync(indexPath, 'utf8');
+  return res.type('html').send(indexHtml.replace(providerHeading, `${providerHeading}<span>CPF: ${formattedCpf}</span><br>`));
+});
 app.get('/app.html', (req, res) => res.sendFile(path.join(__dirname, 'app.html')));
 app.use((error, req, res, next) => {
   console.error(error.name);
