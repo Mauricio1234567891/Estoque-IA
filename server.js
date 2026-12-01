@@ -48,7 +48,7 @@ const { Pool } = pg;
 const db = new Pool(accountDatabase);
 const app = express();
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
-async function migrate(){await db.query('CREATE TABLE IF NOT EXISTS schema_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');for(const f of ['001_init.sql','002_v11.sql','003_v12.sql','004_billing_sync.sql']){const done=(await db.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[f])).rowCount;if(done)continue;const sql=fs.readFileSync(path.join(__dirname,f),'utf8');const c=await db.connect();try{await c.query('BEGIN');await c.query(sql);await c.query('INSERT INTO schema_migrations(filename) VALUES($1)',[f]);await c.query('COMMIT')}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}}
+async function migrate(){await db.query('CREATE TABLE IF NOT EXISTS schema_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');for(const f of ['001_init.sql','002_v11.sql','003_v12.sql','004_billing_sync.sql','005_payment_refunds.sql']){const done=(await db.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[f])).rowCount;if(done)continue;const sql=fs.readFileSync(path.join(__dirname,f),'utf8');const c=await db.connect();try{await c.query('BEGIN');await c.query(sql);await c.query('INSERT INTO schema_migrations(filename) VALUES($1)',[f]);await c.query('COMMIT')}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}}
 await migrate();
 
 async function verifyDatabaseCopy(pool) {
@@ -426,10 +426,28 @@ const billingUpdate = cancel => async (req, res, next) => {
 app.post('/billing/sync', auth, role('ADMIN'), billingUpdate(false));
 app.post('/billing/cancel', auth, role('ADMIN'), billingUpdate(true));
 
+async function recordMpRefunds(paymentId) {
+  if (!/^\d+$/.test(paymentId)) throw new Error('invalid_payment_id');
+  const refunds = await mpRequest('/v1/payments/' + paymentId + '/refunds');
+  if (!Array.isArray(refunds)) throw new Error('invalid_refund_list');
+  for (const refund of refunds) {
+    if (String(refund.payment_id) !== paymentId || !refund.status) throw new Error('invalid_refund');
+    if (refund.status !== 'approved') continue;
+    if (!/^\d+$/.test(String(refund.id)) || !/^\d+(\.\d{1,2})?$/.test(String(refund.amount)) ||
+        Number(refund.amount) <= 0) throw new Error('invalid_refund_amount_or_id');
+    await db.query(
+      `INSERT INTO mp_payment_refunds (environment, payment_id, refund_id, amount)
+       VALUES ($1,$2,$3,$4)
+       ON CONFLICT (environment, payment_id, refund_id) DO NOTHING`,
+      [mpTestMode ? 'test' : 'production', paymentId, String(refund.id), String(refund.amount)]
+    );
+  }
+}
+
 app.post('/webhooks/mercadopago', async (req, res) => {
   const id = req.query['data.id'];
   const type = req.body?.type;
-  if (!['subscription_preapproval', 'subscription_authorized_payment'].includes(type)) return res.sendStatus(200);
+  if (!['payment', 'subscription_preapproval', 'subscription_authorized_payment'].includes(type)) return res.sendStatus(200);
   if (!process.env.MP_WEBHOOK_SECRET || !process.env.MP_ACCESS_TOKEN) return res.sendStatus(503);
 
   const requestId = req.get('x-request-id');
@@ -454,12 +472,17 @@ app.post('/webhooks/mercadopago', async (req, res) => {
   }
 
   try {
+    if (type === 'payment') {
+      await recordMpRefunds(id);
+      return res.sendStatus(200);
+    }
     const invoice = type === 'subscription_authorized_payment'
       ? await mpRequest('/authorized_payments/' + encodeURIComponent(id)) : null;
     if (invoice && (String(invoice.id) !== id || typeof invoice.preapproval_id !== 'string')) {
       return res.sendStatus(502);
     }
 
+    if (invoice?.payment?.id) await recordMpRefunds(String(invoice.payment.id));
     const subscriptionId = invoice?.preapproval_id ?? id;
     const data = await mpRequest(mpSubscriptionPath(subscriptionId));
     if (data.id !== subscriptionId) return res.sendStatus(502);
