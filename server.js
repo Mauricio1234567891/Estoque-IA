@@ -786,6 +786,7 @@ app.get(['/', '/index.html'], (req, res) => {
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
   return res.type('html').send(indexHtml.replace(providerHeading, `${providerHeading}<span>CPF: ${formattedCpf}</span><br>`));
 });
+app.get('/legal.html', (req, res) => res.sendFile(path.join(__dirname, 'legal.html')));
 app.get('/app.html', (req, res) => res.sendFile(path.join(__dirname, 'app.html')));
 app.use((error, req, res, next) => {
   console.error(error.name);
