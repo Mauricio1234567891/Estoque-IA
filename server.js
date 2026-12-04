@@ -716,6 +716,31 @@ app.post('/sales', auth, subscription, async (req, res, next) => {
   await audit(req.user, 'SALE_COMPLETED', { sale_id: sale.id, total });
   res.status(201).json(sale);
 });
+app.get('/sales/:id/receipt', auth, async (req, res, next) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({error: 'Identificador de venda inválido.'});
+  try {
+    const {rows} = await db.query(`
+      SELECT s.id, s.created_at, s.status, s.total, s.payment_method,
+             t.name AS store, b.name AS branch, p.name AS product_name,
+             i.qty, i.unit_price
+        FROM sales s
+        JOIN tenants t ON t.id = s.tenant_id
+        JOIN branches b ON b.id = s.branch_id AND b.tenant_id = s.tenant_id
+        LEFT JOIN sale_items i ON i.sale_id = s.id
+        LEFT JOIN products p ON p.id = i.product_id AND p.tenant_id = s.tenant_id
+       WHERE s.id = $1 AND s.tenant_id = $2
+       ORDER BY i.id`, [id.data, req.user.tenant_id]);
+    if (!rows.length) return res.status(404).json({error: 'Venda não encontrada.'});
+    const {id: saleId, created_at, status, total, payment_method, store, branch} = rows[0];
+    const items = rows.filter(row => row.qty !== null).map(row => ({
+      name: row.product_name || 'Produto', qty: row.qty, unit_price: row.unit_price
+    }));
+    res.set('Cache-Control', 'no-store').json({id: saleId, created_at, status, total, payment_method, store, branch, items});
+  } catch (error) {
+    next(error);
+  }
+});
 app.get('/sales',auth,async(req,res)=>{const q=await db.query(`SELECT s.id,s.total,s.payment_method,s.status,s.created_at,u.name user_name,b.name branch_name FROM sales s JOIN users u ON u.id=s.user_id JOIN branches b ON b.id=s.branch_id WHERE s.tenant_id=$1 ORDER BY s.created_at DESC LIMIT 200`,[req.user.tenant_id]);res.json(q.rows)});
 app.get('/reports/dashboard',auth,async(req,res)=>{const k=(await db.query("SELECT COALESCE(sum(total),0) revenue,count(*) sales,COALESCE(avg(total),0) ticket FROM sales WHERE tenant_id=$1 AND status='COMPLETED' AND created_at>=date_trunc('month',now())",[req.user.tenant_id])).rows[0];const low=(await db.query('SELECT count(*)::int low_stock FROM products WHERE tenant_id=$1 AND active=true AND stock<=min_stock',[req.user.tenant_id])).rows[0];res.json({...k,...low})});
 const inventoryFilters = z.object({

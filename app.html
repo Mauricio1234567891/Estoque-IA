@@ -6,6 +6,20 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% -10%,#123453 0,transparent 34%),#07111f}.wrap{max-width:1180px;margin:auto;padding:24px}.auth{max-width:520px;margin:5vh auto}.brand{font-weight:900;font-size:27px}.brand b{color:var(--green)}.card{background:rgba(16,30,49,.96);border:1px solid var(--line);border-radius:20px;padding:24px;margin-top:18px;box-shadow:0 22px 60px rgba(0,0,0,.18)}h1,h2{letter-spacing:-.7px}.muted{color:var(--muted)}.eyebrow{display:inline-block;color:#76e4c6;background:#10352f;padding:6px 10px;border-radius:999px;font-size:12px;font-weight:800}.form{display:grid;gap:12px}.form.twoform{grid-template-columns:1fr 1fr}.field label{display:block;color:#b7c8da;font-size:13px;margin:0 0 6px}.field input,.field select,input,select,button{width:100%;border-radius:11px;border:1px solid #2a4261;padding:12px;background:#0b1728;color:#fff;font-size:15px}button{cursor:pointer;background:#18b889;border:0;font-weight:850}.secondary{background:#243750}.linkbtn{background:transparent;color:#9edfcf;border:0;padding:7px;width:auto}.row{display:flex;gap:10px;flex-wrap:wrap}.row button{width:auto}.wide{width:100%!important}.notice{background:#0d2c28;border:1px solid #205347;color:#bfeee2;padding:11px;border-radius:11px;font-size:13px}.error{color:#ffb7b7;margin:10px 0 0}.ok{color:#8ff0d3}.top{display:flex;gap:12px;align-items:center;justify-content:space-between}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.kpi strong{display:block;font-size:28px;margin-top:8px}.two{display:grid;grid-template-columns:1.15fr .85fr;gap:18px}.products{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.prod{text-align:left;background:#15243a}.cartline{display:flex;justify-content:space-between;border-bottom:1px solid #243750;padding:10px 0}table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid #243750;text-align:left}.hidden{display:none}.status{padding:7px 10px;border-radius:999px;background:#163e34}.back{color:#9fb2c8;font-size:14px}.planbox{display:flex;justify-content:space-between;gap:12px;align-items:center;background:#0b1728;border:1px solid #294561;padding:12px;border-radius:12px}.planbox strong{color:#77e5c6}
 .inventory-filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.inventory-filters .field{flex:1 1 190px}.inventory-check{display:flex;align-items:center;gap:8px;min-height:44px}.inventory-check input{width:auto;accent-color:var(--green)}.inventory-actions{align-items:center;justify-content:space-between;margin-top:12px}.inventory-table{overflow:auto;margin-top:12px}.inventory-table td,.inventory-table th{white-space:nowrap}button:disabled{opacity:.5;cursor:default}
 @media(max-width:800px){.grid,.two,.products,.form.twoform{grid-template-columns:1fr}.wrap{padding:14px}.auth{margin:3vh auto}.card{padding:20px}.top{align-items:flex-start}.row button{flex:1}}
+#receiptDialog{background:white;color:#111;border:0;border-radius:10px;max-width:calc(100% - 24px);width:86mm;padding:16px;max-height:90vh}
+#receiptDialog::backdrop{background:rgba(0,0,0,.65)}
+#receiptPaper{font:12px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}
+#receiptPaper h2,#receiptPaper header{text-align:center}#receiptPaper h2{font-size:18px;margin:3px 0}
+#receiptPaper ul{padding:8px 0;list-style:none;border-block:1px dashed #555}
+#receiptPaper li{margin:5px 0;break-inside:avoid}#receiptPaper li span{display:block}
+#receiptPaper footer{border-top:1px dashed #555;padding-top:6px}
+.receipt-actions{display:flex;gap:8px;margin-top:16px}
+@media print{
+  body.printing-receipt{background:white!important;margin:0}
+  body.printing-receipt > :not(#receiptDialog){display:none!important}
+  body.printing-receipt #receiptDialog{display:block;position:static;margin:0;width:100%;max-width:72mm;height:auto;max-height:none;overflow:visible;padding:0;border-radius:0}
+  #receiptDialog::backdrop{background:transparent}#receiptDialog .receipt-actions{display:none}
+}
 </style><script src="https://sdk.mercadopago.com/js/v2"></script></head><body>
 <div id="auth" class="wrap auth">
 <a class="back" href="index.html">← Voltar ao site</a><div class="brand" style="margin-top:22px">Estoque <b>IA</b></div>
@@ -93,6 +107,16 @@
   </section>
 </section>
 </div>
+
+<dialog id="receiptDialog" aria-labelledby="receiptTitle">
+  <article id="receiptPaper">
+    <header><b id="receiptStore"></b><h2 id="receiptTitle">Cupom de venda</h2><strong>SEM VALOR FISCAL</strong></header>
+    <p id="receiptBranch"></p><p id="receiptDate"></p><p id="receiptId"></p><strong id="receiptStatus"></strong>
+    <ul id="receiptLines"></ul><p id="receiptPayment"></p><footer><strong id="receiptTotal"></strong></footer>
+  </article>
+  <div class="receipt-actions"><button type="button" onclick="window.print()">Imprimir</button>
+    <button type="button" class="secondary" onclick="$('receiptDialog').close()">Fechar</button></div>
+</dialog>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -330,6 +354,44 @@ async function checkoutPlan(plan){
   await renderPaymentBrick(plan);
   }
 
+function receiptButton(saleId, message) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = 'Imprimir cupom';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const sale = await call('/sales/' + encodeURIComponent(saleId) + '/receipt');
+      $('receiptStore').textContent = sale.store;
+      $('receiptBranch').textContent = 'Filial: ' + sale.branch;
+      $('receiptDate').textContent = new Date(sale.created_at).toLocaleString('pt-BR');
+      $('receiptId').textContent = 'Venda: ' + sale.id;
+      $('receiptStatus').textContent = ({COMPLETED: 'Venda concluída', CANCELLED: 'VENDA ESTORNADA'})[sale.status] || sale.status;
+      const lines = sale.items.map(item => {
+        const li = document.createElement('li');
+        const detail = document.createElement('span');
+        li.textContent = item.name;
+        detail.textContent = Number(item.qty).toLocaleString('pt-BR', {maximumFractionDigits: 3}) + ' × ' + br(item.unit_price);
+        li.append(detail);
+        return li;
+      });
+      $('receiptLines').replaceChildren(...lines);
+      if (!lines.length) $('receiptLines').textContent = 'Detalhes dos itens indisponíveis.';
+      $('receiptPayment').textContent = 'Pagamento: ' + sale.payment_method;
+      $('receiptTotal').textContent = 'Total da venda: ' + br(sale.total);
+      $('receiptDialog').showModal();
+      document.body.classList.add('printing-receipt');
+    } catch (error) {
+      message.textContent = 'Não foi possível abrir o cupom: ' + error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+$('receiptDialog').addEventListener('close', () => document.body.classList.remove('printing-receipt'));
+
 function renderSaleHistory(sales, role) {
   const canCancel = ['ADMIN', 'GERENTE'].includes(role);
   const rows = sales.map(sale => {
@@ -342,6 +404,7 @@ function renderSaleHistory(sales, role) {
       row.insertCell().textContent = value;
     }
     const actions = row.insertCell();
+    actions.append(receiptButton(sale.id, $('historyMsg')));
     if (canCancel && sale.status === 'COMPLETED') {
       const button = document.createElement('button');
       button.type = 'button';
@@ -627,7 +690,7 @@ function renderCart() {
   $('total').textContent = br(total);
 }
 function del(id){cart=cart.filter(x=>x.id!==id);renderCart()}
-async function checkout(){if(!cart.length)return;try{const s=await call('/sales',{method:'POST',body:JSON.stringify({branch_id:$('branch').value,payment_method:$('pay').value,items:cart.map(x=>({product_id:x.id,qty:x.qty}))})});$('saleMsg').textContent='Venda '+s.id.slice(0,8)+' concluída.';cart=[];await boot()}catch(e){$('saleMsg').textContent='Venda não concluída: '+e.message}}
+async function checkout(){if(!cart.length)return;try{const s=await call('/sales',{method:'POST',body:JSON.stringify({branch_id:$('branch').value,payment_method:$('pay').value,items:cart.map(x=>({product_id:x.id,qty:x.qty}))})});$('saleMsg').textContent='Venda '+s.id.slice(0,8)+' concluída.';$('saleMsg').append(receiptButton(s.id, $('saleMsg')));cart=[];await boot()}catch(e){$('saleMsg').textContent='Venda não concluída: '+e.message}}
 async function addProduct(){try{await call('/products',{method:'POST',body:JSON.stringify({sku:$('sku').value,name:$('name').value,barcode:$('barcode').value,price:+$('price').value,cost:+$('cost').value,stock:+$('stock').value,min_stock:+$('min').value})});['sku','name','barcode','price','cost','stock','min'].forEach(id=>$(id).value='');await boot()}catch(e){alert('Produto não cadastrado: '+e.message)}}
 async function logout(){try{if(refreshToken)await fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:refreshToken})})}catch{}token='';refreshToken='';localStorage.removeItem('v12_token');localStorage.removeItem('v12_refresh');location.href='app.html?mode=login'}
 const qs=new URLSearchParams(location.search),mode=qs.get('mode'),plan=(qs.get('plan')||'PRO').toUpperCase();if(['BASICO','PRO','PREMIUM'].includes(plan))$('regPlan').value=plan;updatePlan();if(mode==='signup')showSignup();else showLogin();if(token)boot();
