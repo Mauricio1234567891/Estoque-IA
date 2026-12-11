@@ -41,6 +41,18 @@ gtag('config', 'AW-18623912711');
 <div id="app" class="wrap hidden"><div class="top"><div class="brand">Estoque <b>IA</b></div><div><span id="who" class="status"></span> <button class="secondary" style="width:auto" onclick="logout()">Sair</button></div></div>
 <div class="grid"><div class="card kpi"><span class="muted">Faturamento mês</span><strong id="rev">R$ 0</strong></div><div class="card kpi"><span class="muted">Vendas</span><strong id="sales">0</strong></div><div class="card kpi"><span class="muted">Ticket médio</span><strong id="ticket">R$ 0</strong></div><div class="card kpi"><span class="muted">Estoque crítico</span><strong id="low">0</strong></div></div>
 <nav class="row" aria-label="Acesso rápido" style="margin-top:12px"><a class="linkbtn" href="#inventoryTitle">Ver posição de estoque ↓</a></nav>
+<details class="card" id="supportAssistant">
+  <summary style="cursor:pointer;font-weight:700">Assistente de suporte</summary>
+  <p>Em que posso ajudar? Escolha um assunto ou escreva sua dúvida sobre o sistema.</p>
+  <div class="row" id="supportTopics"></div>
+  <form id="supportForm" class="form" style="margin-top:12px">
+    <label for="supportQuestion">Sua dúvida</label>
+    <input id="supportQuestion" maxlength="500" required placeholder="Como cadastro um produto?">
+    <button type="submit">Consultar assistente</button>
+  </form>
+  <p class="notice" id="supportAnswer" role="status" hidden></p>
+  <a class="linkbtn" href="mailto:estoqueiax@gmail.com">Falar com o suporte por e-mail</a>
+</details>
 <div id="subscriptionCard" class="card">
   <div class="top">
     <div>
@@ -703,4 +715,38 @@ async function checkout(){if(!cart.length)return;try{const s=await call('/sales'
 async function addProduct(){try{await call('/products',{method:'POST',body:JSON.stringify({sku:$('sku').value,name:$('name').value,barcode:$('barcode').value,price:+$('price').value,cost:+$('cost').value,stock:+$('stock').value,min_stock:+$('min').value})});['sku','name','barcode','price','cost','stock','min'].forEach(id=>$(id).value='');await boot()}catch(e){alert('Produto não cadastrado: '+e.message)}}
 async function logout(){try{if(refreshToken)await fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:refreshToken})})}catch{}token='';refreshToken='';localStorage.removeItem('v12_token');localStorage.removeItem('v12_refresh');location.href='app.html?mode=login'}
 const qs=new URLSearchParams(location.search),mode=qs.get('mode'),plan=(qs.get('plan')||'PRO').toUpperCase();if(['BASICO','PRO','PREMIUM'].includes(plan))$('regPlan').value=plan;updatePlan();if(mode==='signup')showSignup();else showLogin();if(token)boot();
+
+// Orientações locais para as operações disponíveis nesta versão.
+(() => {
+  const topics = [
+    ['Importar produtos', /import|planilha|excel|csv|backup|json|migrar/, 'Como administrador, abra Posição de estoque e escolha Importar produtos da versão offline. Selecione o backup JSON do Estoque IA e confirme a empresa. O sistema preserva os SKUs existentes. Para uma planilha de outro sistema, peça ajuda ao suporte.'],
+    ['Cancelar assinatura', /cancel.*(assin|plano|cobranc)|encerrar.*(plano|assin)/, 'Em Minha assinatura, use Cancelar assinatura quando disponível. Confira o status exibido após a confirmação do provedor. Para ajuda com cobrança, use o e-mail de suporte abaixo.'],
+    ['Cupom de venda', /cupom|recibo|imprim|comprovante/, 'Em Últimas vendas, localize a venda e abra o cupom. Use a opção de impressão para imprimir o comprovante. O cupom de venda do sistema é não fiscal.'],
+    ['Consultar estoque', /saldo|reposi|repor|minimo|critic|quantas|consultar.*estoque|posicao de estoque/, 'Abra Posição de estoque, informe o nome, SKU ou EAN e clique em Filtrar. Para planejar a reposição, marque Somente estoque crítico. O saldo mostrado é consolidado por empresa.'],
+    ['Cadastrar produto', /novo produto|sku|ean|cadastr.*(produto|peca|item)|adicion.*produto|criar.*produto|codigo de barras/, 'No cartão Novo produto, informe um SKU exclusivo, o nome, o preço, o custo e o estoque inicial. Preencha EAN e estoque mínimo quando aplicável. Clique em Cadastrar produto e confira a peça em Posição de estoque.'],
+    ['Vender no caixa', /finalizar.*venda|registrar.*venda|pdv|caixa|carrinho|como vender/, 'Em PDV conectado, confira a filial, busque o produto e selecione-o. Confira os itens no Carrinho, escolha a forma de pagamento e clique em Finalizar venda. Consulte o registro em Últimas vendas.'],
+    ['Planos e teste', /assin|plano|mensalidade|teste gratis|cobranca/, 'Em Minha assinatura, confira o plano e o status da sua empresa. Se quiser contratar, clique em Assinar para ver preços e limites atuais antes de escolher.']
+  ];
+  const answer = document.getElementById('supportAnswer');
+  function show(message) {
+    answer.textContent = message;
+    answer.hidden = false;
+  }
+  for (const [title, , guidance] of topics) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.style.width = 'auto';
+    button.textContent = title;
+    button.addEventListener('click', () => show(guidance));
+    document.getElementById('supportTopics').append(button);
+  }
+  document.getElementById('supportForm').addEventListener('submit', event => {
+    event.preventDefault();
+    const question = document.getElementById('supportQuestion').value.trim()
+      .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const topic = topics.find(([, pattern]) => pattern.test(question));
+    show(topic ? topic[2] : 'Preciso de mais detalhes. Escolha um dos assuntos acima ou use o e-mail de suporte e descreva em qual tela surgiu a dúvida.');
+  });
+})();
 </script></body></html>
