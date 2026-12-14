@@ -7,7 +7,7 @@
 
 [functions]
   node_bundler = "esbuild"
-  external_node_modules = ["pg", "express", "serverless-http"]
+  external_node_modules = ["pg", "express", "serverless-http", "dotenv", "jsonwebtoken", "bcryptjs", "cors", "zod"]
   included_files = ["index.html"]
 
 [[redirects]]
