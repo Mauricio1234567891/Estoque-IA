@@ -265,7 +265,7 @@ app.post('/billing/checkout', auth, role('ADMIN'), async (req, res, next) => {
       if (mpTestMode) {
         const seller = await mpRequest('/users/me');
         if (String(seller?.id) !== '3694873518' ||
-            process.env.MP_TEST_PAYER_EMAIL !== 'test_user_7354193523906804260@testuser.com') {
+            crypto.createHash('sha256').update(process.env.MP_TEST_PAYER_EMAIL || '').digest('hex') !== '16f2acf187f3f82ddb9cc379539d3456cb7cbfaf67539158ae839766cfa65c5a') {
           return res.status(503).json({ error: 'billing_not_configured' });
         }
       }
