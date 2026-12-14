@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import serverless from 'serverless-http';
 import express from 'express';
 import cors from 'cors';
 import jwt from 'jsonwebtoken';
@@ -8,14 +9,9 @@ import {z} from 'zod';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import {fileURLToPath} from 'url';
-const supabaseDatabaseUrl = process.env.SUPABASE_DATABASE_URL;
-const production = process.env.NODE_ENV === 'production';
-const renderDatabase = {
-  connectionString: process.env.DATABASE_URL,
-  ssl: production ? { rejectUnauthorized: false } : undefined,
-};
-const useSupabase = process.env.USE_SUPABASE_DATABASE === 'true';
+
+const supabaseDatabaseUrl = process.env.SUPABASE_DATABASE_URL || process.env.DATABASE_URL;
+if (!process.env.JWT_SECRET || !supabaseDatabaseUrl) throw new Error('Missing required runtime configuration');
 let supabaseDatabase;
 if (supabaseDatabaseUrl) {
   const url = new URL(supabaseDatabaseUrl);
@@ -31,66 +27,15 @@ if (supabaseDatabaseUrl) {
   const ca = process.env.SUPABASE_DATABASE_CA || "-----BEGIN CERTIFICATE-----\nMIIDxDCCAqygAwIBAgIUbLxMod62P2ktCiAkxnKJwtE9VPYwDQYJKoZIhvcNAQEL\nBQAwazELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5l\ndyBDYXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJh\nc2UgUm9vdCAyMDIxIENBMB4XDTIxMDQyODEwNTY1M1oXDTMxMDQyNjEwNTY1M1ow\nazELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5ldyBD\nYXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJhc2Ug\nUm9vdCAyMDIxIENBMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqQXW\nQyHOB+qR2GJobCq/CBmQ40G0oDmCC3mzVnn8sv4XNeWtE5XcEL0uVih7Jo4Dkx1Q\nDmGHBH1zDfgs2qXiLb6xpw/CKQPypZW1JssOTMIfQppNQ87K75Ya0p25Y3ePS2t2\nGtvHxNjUV6kjOZjEn2yWEcBdpOVCUYBVFBNMB4YBHkNRDa/+S4uywAoaTWnCJLUi\ncvTlHmMw6xSQQn1UfRQHk50DMCEJ7Cy1RxrZJrkXXRP3LqQL2ijJ6F4yMfh+Gyb4\nO4XajoVj/+R4GwywKYrrS8PrSNtwxr5StlQO8zIQUSMiq26wM8mgELFlS/32Uclt\nNaQ1xBRizkzpZct9DwIDAQABo2AwXjALBgNVHQ8EBAMCAQYwHQYDVR0OBBYEFKjX\nuXY32CztkhImng4yJNUtaUYsMB8GA1UdIwQYMBaAFKjXuXY32CztkhImng4yJNUt\naUYsMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAB8spzNn+4VU\ntVxbdMaX+39Z50sc7uATmus16jmmHjhIHz+l/9GlJ5KqAMOx26mPZgfzG7oneL2b\nVW+WgYUkTT3XEPFWnTp2RJwQao8/tYPXWEJDc0WVQHrpmnWOFKU/d3MqBgBm5y+6\njB81TU/RG2rVerPDWP+1MMcNNy0491CTL5XQZ7JfDJJ9CCmXSdtTl4uUQnSuv/Qx\nCea13BX2ZgJc7Au30vihLhub52De4P/4gonKsNHYdbWjg7OWKwNv/zitGDVDB9Y2\nCMTyZKG3XEu5Ghl1LEnI3QmEKsqaCLv12BnVjbkSeZsMnevJPs1Ye6TjjJwdik5P\no/bKiIz+Fq8=\n-----END CERTIFICATE-----\n";
   supabaseDatabase = { connectionString: url.toString(), ssl: { rejectUnauthorized: true, ca }, connectionTimeoutMillis: 10000 };
 }
-const publicDatabaseCertificate = '/etc/secrets/prod-ca-2021.crt';
-if (!useSupabase && renderDatabase.connectionString && fs.existsSync(publicDatabaseCertificate)) {
-  const url = new URL(renderDatabase.connectionString);
-  for (const parameter of [...url.searchParams.keys()]) {
-    if (/^ssl/i.test(parameter)) url.searchParams.delete(parameter);
-  }
-  renderDatabase.connectionString = url.toString();
-  renderDatabase.ssl = { rejectUnauthorized: true, ca: fs.readFileSync(publicDatabaseCertificate, 'utf8') };
-}
-const accountDatabase = useSupabase ? supabaseDatabase : renderDatabase;
-if (!accountDatabase || (production && (!accountDatabase.connectionString || !process.env.JWT_SECRET))) {
-  throw new Error('Database connection and JWT_SECRET are required in production.');
-}
-const { Pool } = pg;
-const db = new Pool(accountDatabase);
+const db = new pg.Pool({...supabaseDatabase, max: 2, idleTimeoutMillis: 10000, allowExitOnIdle: true});
 const app = express();
-const __dirname=path.dirname(fileURLToPath(import.meta.url));
-async function migrate(){await db.query('CREATE TABLE IF NOT EXISTS schema_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');for(const f of ['001_init.sql','002_v11.sql','003_v12.sql','004_billing_sync.sql','005_payment_refunds.sql']){const done=(await db.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[f])).rowCount;if(done)continue;const sql=fs.readFileSync(path.join(__dirname,f),'utf8');const c=await db.connect();try{await c.query('BEGIN');await c.query(sql);await c.query('INSERT INTO schema_migrations(filename) VALUES($1)',[f]);await c.query('COMMIT')}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}}
-await migrate();
-
-async function verifyDatabaseCopy(pool) {
-  const connection = await pool.connect();
-  try {
-    await connection.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    await connection.query("SET LOCAL TIME ZONE 'UTC'");
-    await connection.query("SET LOCAL statement_timeout = '15s'");
-    const tables = (await connection.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename COLLATE \"C\"")).rows;
-    const result = {};
-    for (const {tablename} of tables) {
-      const table = 'public."' + tablename.replaceAll('"', '""') + '"';
-      const expression = tablename === 'schema_migrations' ? 'filename' : 'to_jsonb(t)::text';
-      const {rows:[check]} = await connection.query(
-        'SELECT count(*)::text AS count, md5(coalesce(string_agg(md5(body), \'\' ORDER BY body COLLATE "C"), \'\')) AS digest ' +
-        'FROM (SELECT ' + expression + ' AS body FROM ' + table + ' t) rows'
-      );
-      result[tablename] = check;
-    }
-    return result;
-  } finally {
-    await connection.query('ROLLBACK').catch(() => {});
-    connection.release();
-  }
-}
-async function runSupabasePreflight() {
-  const target = new Pool(supabaseDatabase);
-  try {
-    const [source, destination] = await Promise.all([verifyDatabaseCopy(db), verifyDatabaseCopy(target)]);
-    const tables = [...new Set([...Object.keys(source), ...Object.keys(destination)])];
-    const differences = tables.filter(table => JSON.stringify(source[table]) !== JSON.stringify(destination[table]));
-    console.info('ESTOQUE_SUPABASE_PREFLIGHT ' + JSON.stringify({tables:tables.length,differences,counts:Object.fromEntries(tables.map(table=>[table,[source[table]?.count,destination[table]?.count]]))}));
-  } catch (error) {
-    console.error('ESTOQUE_SUPABASE_PREFLIGHT_FAILED ' + (String(error.code || '').match(/^[A-Z0-9_]{1,70}$/)?.[0] || 'UNKNOWN'));
-  } finally {
-    await target.end();
-  }
-}
-if (supabaseDatabase && !useSupabase) void runSupabasePreflight();
-
-app.use(cors({origin:process.env.CORS_ORIGIN?.split(',')||true})); app.use(express.json({limit:'1mb'}));
-const secret=process.env.JWT_SECRET||'DEV_ONLY_CHANGE_ME';
+app.disable('x-powered-by');
+app.use((req,res,next) => {res.set('Cache-Control','private, no-store');next()});
+if(process.env.ESTOQUE_LOCAL==="1") app.use(express.static("dist",{index:false}));
+app.use(cors({ origin: process.env.CORS_ORIGIN?.split(",") || false }));
+app.use(express.json({limit:"1mb"}));
+const siteRoot=process.cwd();
+const secret=process.env.JWT_SECRET;
 const token=u=>jwt.sign({sub:u.id||u.sub,tenant_id:u.tenant_id,role:u.role,name:u.name},secret,{expiresIn:'15m'});
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
 async function issueSession(u){const raw=crypto.randomBytes(48).toString('hex');await db.query(`INSERT INTO refresh_sessions(tenant_id,user_id,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '30 days')`,[u.tenant_id,u.id||u.sub,sha(raw)]);return {access_token:token(u),refresh_token:raw};}
@@ -113,7 +58,7 @@ app.post('/auth/login',async(req,res)=>{const {email,password}=req.body||{};cons
 
 app.post('/auth/refresh',async(req,res)=>{const raw=req.body?.refresh_token;if(!raw)return res.status(400).json({error:'refresh_required'});const q=await db.query(`SELECT r.*,u.name,u.role,u.active FROM refresh_sessions r JOIN users u ON u.id=r.user_id WHERE r.token_hash=$1 AND r.revoked_at IS NULL AND r.expires_at>now()`,[sha(raw)]);const x=q.rows[0];if(!x||!x.active)return res.status(401).json({error:'invalid_refresh'});await db.query('UPDATE refresh_sessions SET revoked_at=now() WHERE id=$1',[x.id]);res.json(await issueSession({id:x.user_id,tenant_id:x.tenant_id,name:x.name,role:x.role}))});
 app.post('/auth/logout',async(req,res)=>{if(req.body?.refresh_token)await db.query('UPDATE refresh_sessions SET revoked_at=now() WHERE token_hash=$1',[sha(req.body.refresh_token)]);res.json({ok:true})});
-app.post('/auth/forgot-password',async(req,res)=>{const u=(await db.query('SELECT id FROM users WHERE lower(email)=lower($1) AND active=true LIMIT 1',[req.body?.email||''])).rows[0];if(u){const raw=crypto.randomBytes(32).toString('hex');await db.query(`INSERT INTO password_reset_tokens(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 minutes')`,[u.id,sha(raw)]);if(process.env.NODE_ENV!=='production')return res.json({ok:true,dev_reset_token:raw})}res.json({ok:true})});
+app.post('/auth/forgot-password',async(req,res)=>{const u=(await db.query('SELECT id FROM users WHERE lower(email)=lower($1) AND active=true LIMIT 1',[req.body?.email||''])).rows[0];if(u){const raw=crypto.randomBytes(32).toString('hex');await db.query(`INSERT INTO password_reset_tokens(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 minutes')`,[u.id,sha(raw)]);}res.json({ok:true})});
 app.post('/auth/reset-password',async(req,res)=>{const {token:raw,password}=req.body||{};if(!raw||!password||password.length<8)return res.status(400).json({error:'invalid_request'});const c=await db.connect();try{await c.query('BEGIN');const r=(await c.query(`SELECT * FROM password_reset_tokens WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE`,[sha(raw)])).rows[0];if(!r)throw new Error('invalid_token');await c.query('UPDATE users SET password_hash=$1 WHERE id=$2',[await bcrypt.hash(password,12),r.user_id]);await c.query('UPDATE password_reset_tokens SET used_at=now() WHERE id=$1',[r.id]);await c.query('UPDATE refresh_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',[r.user_id]);await c.query('COMMIT');res.json({ok:true})}catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message})}finally{c.release()}});
 app.get('/users',auth,role('ADMIN'),async(req,res)=>res.json((await db.query('SELECT id,name,email,role,active,created_at FROM users WHERE tenant_id=$1 ORDER BY name',[req.user.tenant_id])).rows));
 app.post('/users',auth,subscription,(req,res,next)=>enforceLimit('users',req,res,next),role('ADMIN'),async(req,res)=>{const S=z.object({name:z.string().min(2),email:z.string().email(),password:z.string().min(8),role:z.enum(['ADMIN','GERENTE','CAIXA'])});const x=S.safeParse(req.body);if(!x.success)return res.status(400).json({error:x.error.flatten()});try{const u=(await db.query('INSERT INTO users(tenant_id,name,email,password_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id,name,email,role,active',[req.user.tenant_id,x.data.name,x.data.email.toLowerCase(),await bcrypt.hash(x.data.password,12),x.data.role])).rows[0];await audit(req.user,'USER_CREATED',{user_id:u.id,role:u.role});res.status(201).json(u)}catch{res.status(409).json({error:'email_exists'})}});
@@ -801,7 +746,7 @@ const providerCpfDigits = /^(?:\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2})$/.test(provider
   : '';
 
 app.get(['/', '/index.html'], (req, res) => {
-  const indexPath = path.join(__dirname, 'index.html');
+  const indexPath = path.join(siteRoot, 'index.html');
   if (!providerCpfDigits) {
     return res.sendFile(indexPath);
   }
@@ -811,15 +756,12 @@ app.get(['/', '/index.html'], (req, res) => {
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
   return res.type('html').send(indexHtml.replace(providerHeading, `${providerHeading}<span>CPF: ${formattedCpf}</span><br>`));
 });
-app.get('/assets/demonstracao-pdv.mp4', (req, res) => res.sendFile(path.join(__dirname, 'assets/demonstracao-pdv.mp4')));
-app.get('/assets/capa-demonstracao.webp', (req, res) => res.sendFile(path.join(__dirname, 'assets/capa-demonstracao.webp')));
-app.get('/assets/pdv-estoque-ia.webp', (req, res) => res.sendFile(path.join(__dirname, 'assets/pdv-estoque-ia.webp')));
-app.get('/legal.html', (req, res) => res.sendFile(path.join(__dirname, 'legal.html')));
-app.get('/app.html', (req, res) => res.sendFile(path.join(__dirname, 'app.html')));
 app.use((error, req, res, next) => {
   console.error(error.name);
   if (res.headersSent) return next(error);
   res.status(error.status === 400 ? 400 : 500).json({ error: 'request_failed' });
 });
-app.use((e,req,res,next)=>{console.error(e);res.status(500).json({error:'internal_error'})});
-app.listen(Number(process.env.PORT||3000),()=>console.log('Estoque IA V14 API on port '+(process.env.PORT||3000)));
+app.use((e,req,res,next)=>{console.error("request_failed");res.status(500).json({error:'internal_error'})});
+export const handler = serverless(app);
+if (process.env.ESTOQUE_LOCAL === '1') app.listen(Number(process.env.PORT||3000),'127.0.0.1');
+
