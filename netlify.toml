@@ -1,0 +1,16 @@
+[build]
+  command = "npm test && mkdir -p dist/assets && cp app.html legal.html dist/ && cp assets/capa-demonstracao.webp assets/demonstracao-pdv.mp4 assets/pdv-estoque-ia.webp dist/assets/"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["pg", "express", "serverless-http"]
+  included_files = ["index.html"]
+
+[[redirects]]
+  from = "/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
