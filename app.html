@@ -34,9 +34,9 @@ gtag('config', 'AW-18623912711');
 <div id="loginBox" class="card"><span class="eyebrow">ACESSO DO CLIENTE</span><h1>Entrar no Estoque IA</h1><p class="muted">Acesse sua empresa, produtos, estoque, PDV e indicadores.</p>
 <div class="form"><div class="field"><label>E-mail</label><input id="email" type="email" autocomplete="email" placeholder="voce@empresa.com"></div><div class="field"><label>Senha</label><input id="pass" type="password" autocomplete="current-password" placeholder="Sua senha"></div><button onclick="login()">Entrar</button></div><p id="msg" class="error"></p><p class="muted" style="text-align:center">Ainda não tem conta? <button class="linkbtn" onclick="showSignup()">Começar teste grátis</button></p></div>
 <div id="signupBox" class="card hidden"><span class="eyebrow">14 DIAS GRÁTIS • SEM CARTÃO</span><h1>Crie sua conta</h1><p class="muted">Ao terminar o cadastro, você já pode cadastrar o primeiro produto. O teste termina sem cobrança automática.</p>
-<div class="planbox"><div><small class="muted">Plano selecionado</small><br><strong id="planLabel">PRO</strong></div><select id="regPlan" style="width:auto" onchange="updatePlan()"><option value="BASICO">Básico</option><option value="PRO">PRO</option><option value="PREMIUM">Premium</option></select></div>
+<div class="planbox"><div><small class="muted">Plano selecionado</small><br><strong id="planLabel">PRO</strong></div><select id="regPlan" aria-label="Plano do teste" style="width:auto" onchange="updatePlan()"><option value="BASICO">Básico</option><option value="PRO">PRO</option><option value="PREMIUM">Premium</option></select></div><p id="offerInfo" class="muted" aria-live="polite"></p>
 <div class="form twoform" style="margin-top:14px"><div class="field"><label>Empresa</label><input id="regCompany" autocomplete="organization" placeholder="Nome da empresa"></div><div class="field"><label>Responsável</label><input id="regName" autocomplete="name" placeholder="Seu nome"></div><div class="field"><label>E-mail</label><input id="regEmail" autocomplete="email" type="email" placeholder="voce@empresa.com"></div><div class="field"><label>Senha</label><input id="regPass" type="password" minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div></div>
-<div class="notice" style="margin-top:14px">Use uma senha de pelo menos 8 caracteres. Você só paga se contratar uma assinatura.</div><p><a href="/legal.html#termos" target="_blank" rel="noopener">Termos de Uso</a> · <a href="/legal.html#privacidade" target="_blank" rel="noopener">Política de Privacidade</a></p><button id="registerBtn" class="wide" style="margin-top:14px" onclick="register()">Começar meus 14 dias grátis</button><p id="regMsg" role="alert" class="error"></p><p class="muted" style="text-align:center">Já possui conta? <button class="linkbtn" onclick="showLogin()">Entrar</button></p></div></div>
+<div class="notice" style="margin-top:14px">Use uma senha de pelo menos 8 caracteres.</div><p><a href="/legal.html#termos" target="_blank" rel="noopener">Termos de Uso</a> · <a href="/legal.html#privacidade" target="_blank" rel="noopener">Política de Privacidade</a></p><button id="registerBtn" class="wide" style="margin-top:14px" onclick="register()">Começar meus 14 dias grátis</button><p id="regMsg" role="alert" class="error"></p><div style="text-align:center"><a href="https://wa.me/5511952896748?text=Ol%C3%A1!%20Quero%20testar%20o%20Estoque%20IA%20e%20preciso%20de%20ajuda%20para%20come%C3%A7ar%20o%20cadastro." target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:#62ecc1;text-decoration:underline;text-underline-offset:4px">Ajuda com o cadastro pelo WhatsApp</a></div><p class="muted" style="text-align:center">Já possui conta? <button class="linkbtn" onclick="showLogin()">Entrar</button></p></div></div>
 
 <div id="app" class="wrap hidden"><div class="top"><div class="brand">Estoque <b>IA</b></div><div><span id="who" class="status"></span> <button class="secondary" style="width:auto" onclick="logout()">Sair</button></div></div>
 <div class="card hidden" id="startGuide"><h2>Comece com seu primeiro produto</h2><p>Escolha uma peça e informe o código, o nome, o preço e o saldo atual. Para separar tamanhos, use um código para cada um, como BLUSA-M e BLUSA-G.</p><button type="button" onclick="$('sku').scrollIntoView({block:'center'});$('sku').focus()">Cadastrar o primeiro produto</button></div>
@@ -62,12 +62,13 @@ gtag('config', 'AW-18623912711');
       <div id="subStatus" class="muted">Carregando assinatura...</div>
     </div>
     <div class="row">
-      <button id="subAction" type="button" class="hidden" onclick="openSubscription()">Assinar</button>
+      <button id="subAction" type="button" class="hidden" onclick="openSubscription()">Ver planos e assinar</button>
       <button id="subSync" type="button" class="secondary hidden" onclick="updateSubscription(false)">Atualizar status</button>
       <button id="subCancel" type="button" class="secondary hidden" onclick="updateSubscription(true)">Cancelar assinatura</button>
     </div>
   </div>
   <div id="subDetails" class="notice" style="margin-top:14px"></div>
+  <div id="salesHelp" class="hidden"><a href="https://wa.me/5511952896748?text=Ol%C3%A1!%20J%C3%A1%20tenho%20acesso%20ao%20Estoque%20IA%20e%20gostaria%20de%20ajuda%20para%20escolher%20o%20plano%20da%20minha%20loja." target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:#62ecc1;text-decoration:underline;text-underline-offset:4px">Tirar dúvidas sobre os planos no WhatsApp</a></div>
   <p id="subMessage" class="muted" role="status"></p>
 </div>
 <div id="subscriptionModal" class="card hidden">
@@ -308,7 +309,12 @@ async function call(path,opt={}){
 function saveSession(x){if(!x?.access_token)throw new Error('O servidor não retornou uma sessão válida.');token=x.access_token;refreshToken=x.refresh_token||'';localStorage.setItem('v12_token',token);localStorage.setItem('v12_refresh',refreshToken)}
 function showLogin(){$('loginBox').classList.remove('hidden');$('signupBox').classList.add('hidden');history.replaceState(null,'','app.html?mode=login')}
 function showSignup(){$('loginBox').classList.add('hidden');$('signupBox').classList.remove('hidden')}
-function updatePlan(){$('planLabel').textContent=$('regPlan').options[$('regPlan').selectedIndex].text}
+function updatePlan(){
+ const select=$('regPlan');
+ $('planLabel').textContent=select.options[select.selectedIndex].text;
+ const price={BASICO:'49,90',PRO:'99,90',PREMIUM:'199,90'}[select.value];
+ $('offerInfo').textContent='R$ '+price+'/mês somente se você assinar após o teste.';
+}
 async function login(){$('msg').textContent='';if(!$('email').value||!$('pass').value){$('msg').textContent='Informe e-mail e senha.';return}try{const x=await call('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value.trim(),password:$('pass').value})});saveSession(x);await boot()}catch(e){$('msg').textContent='Não foi possível entrar: '+e.message}}
 
 // Marketing events must never interrupt authentication or billing.
@@ -380,8 +386,9 @@ async function loadSubscription(){
    $('subPlan').textContent=s.plan||'—';
    $('subStatus').textContent='Status: '+statusPt(s.status);
    const d=daysLeft(s.trial_ends_at);
+   $('salesHelp').classList.toggle('hidden',!isBillingAdmin||s.status!=='TRIAL'||s.checkout_in_progress);
    if(s.checkout_in_progress) $('subDetails').textContent='Contratação aguardando confirmação do Mercado Pago.';
-   else if(s.status==='TRIAL') $('subDetails').textContent=d===0?'Seu teste termina hoje. Assine para continuar usando o sistema.':`Teste grátis: ${d} dia(s) restante(s).`;
+   else if(s.status==='TRIAL') $('subDetails').textContent=d===0?'Seu teste terminou. Escolha um plano para continuar.':d?`Seu teste termina em ${new Date(s.trial_ends_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}. Sem cobrança automática ao fim do teste.`:'Teste gratuito em andamento.';
    else if(s.status==='ACTIVE') $('subDetails').textContent='Assinatura ativa'+(s.current_period_end?' · período atual até '+new Date(s.current_period_end).toLocaleDateString('pt-BR'):'')+'.';
    else if(s.status==='PENDING') $('subDetails').textContent='Aguardando confirmação do pagamento pelo Mercado Pago.';
    else if(s.status==='PAST_DUE') $('subDetails').textContent='Pagamento pendente. Consulte o status da assinatura.';
