@@ -33,12 +33,13 @@ gtag('config', 'AW-18623912711');
 <a class="back" href="index.html">← Voltar ao site</a><div class="brand" style="margin-top:22px">Estoque <b>IA</b></div>
 <div id="loginBox" class="card"><span class="eyebrow">ACESSO DO CLIENTE</span><h1>Entrar no Estoque IA</h1><p class="muted">Acesse sua empresa, produtos, estoque, PDV e indicadores.</p>
 <div class="form"><div class="field"><label>E-mail</label><input id="email" type="email" autocomplete="email" placeholder="voce@empresa.com"></div><div class="field"><label>Senha</label><input id="pass" type="password" autocomplete="current-password" placeholder="Sua senha"></div><button onclick="login()">Entrar</button></div><p id="msg" class="error"></p><p class="muted" style="text-align:center">Ainda não tem conta? <button class="linkbtn" onclick="showSignup()">Começar teste grátis</button></p></div>
-<div id="signupBox" class="card hidden"><span class="eyebrow">14 DIAS DE TESTE • V14 COMERCIAL</span><h1>Crie sua empresa</h1><p class="muted">Configure seu acesso e entre automaticamente no Estoque IA.</p>
+<div id="signupBox" class="card hidden"><span class="eyebrow">14 DIAS GRÁTIS • SEM CARTÃO</span><h1>Crie sua conta</h1><p class="muted">Ao terminar o cadastro, você já pode cadastrar o primeiro produto. O teste termina sem cobrança automática.</p>
 <div class="planbox"><div><small class="muted">Plano selecionado</small><br><strong id="planLabel">PRO</strong></div><select id="regPlan" style="width:auto" onchange="updatePlan()"><option value="BASICO">Básico</option><option value="PRO">PRO</option><option value="PREMIUM">Premium</option></select></div>
-<div class="form twoform" style="margin-top:14px"><div class="field"><label>Empresa</label><input id="regCompany" placeholder="Nome da empresa"></div><div class="field"><label>Responsável</label><input id="regName" placeholder="Seu nome"></div><div class="field"><label>E-mail</label><input id="regEmail" type="email" placeholder="voce@empresa.com"></div><div class="field"><label>Senha</label><input id="regPass" type="password" minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div></div>
-<div class="notice" style="margin-top:14px">A senha deve ter pelo menos 8 caracteres. Ao criar a conta, a empresa será registrada e o acesso será iniciado automaticamente.</div><p><a href="/legal.html#termos" target="_blank" rel="noopener">Termos de Uso</a> · <a href="/legal.html#privacidade" target="_blank" rel="noopener">Política de Privacidade</a></p><button id="registerBtn" class="wide" style="margin-top:14px" onclick="register()">Criar empresa e acessar →</button><p id="regMsg" class="error"></p><p class="muted" style="text-align:center">Já possui conta? <button class="linkbtn" onclick="showLogin()">Entrar</button></p></div></div>
+<div class="form twoform" style="margin-top:14px"><div class="field"><label>Empresa</label><input id="regCompany" autocomplete="organization" placeholder="Nome da empresa"></div><div class="field"><label>Responsável</label><input id="regName" autocomplete="name" placeholder="Seu nome"></div><div class="field"><label>E-mail</label><input id="regEmail" autocomplete="email" type="email" placeholder="voce@empresa.com"></div><div class="field"><label>Senha</label><input id="regPass" type="password" minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div></div>
+<div class="notice" style="margin-top:14px">Use uma senha de pelo menos 8 caracteres. Você só paga se contratar uma assinatura.</div><p><a href="/legal.html#termos" target="_blank" rel="noopener">Termos de Uso</a> · <a href="/legal.html#privacidade" target="_blank" rel="noopener">Política de Privacidade</a></p><button id="registerBtn" class="wide" style="margin-top:14px" onclick="register()">Começar meus 14 dias grátis</button><p id="regMsg" role="alert" class="error"></p><p class="muted" style="text-align:center">Já possui conta? <button class="linkbtn" onclick="showLogin()">Entrar</button></p></div></div>
 
 <div id="app" class="wrap hidden"><div class="top"><div class="brand">Estoque <b>IA</b></div><div><span id="who" class="status"></span> <button class="secondary" style="width:auto" onclick="logout()">Sair</button></div></div>
+<div class="card hidden" id="startGuide"><h2>Comece com seu primeiro produto</h2><p>Escolha uma peça e informe o código, o nome, o preço e o saldo atual. Para separar tamanhos, use um código para cada um, como BLUSA-M e BLUSA-G.</p><button type="button" onclick="$('sku').scrollIntoView({block:'center'});$('sku').focus()">Cadastrar o primeiro produto</button></div>
 <div class="grid"><div class="card kpi"><span class="muted">Faturamento mês</span><strong id="rev">R$ 0</strong></div><div class="card kpi"><span class="muted">Vendas</span><strong id="sales">0</strong></div><div class="card kpi"><span class="muted">Ticket médio</span><strong id="ticket">R$ 0</strong></div><div class="card kpi"><span class="muted">Estoque crítico</span><strong id="low">0</strong></div></div>
 <nav class="row" aria-label="Acesso rápido" style="margin-top:12px"><a class="linkbtn" href="#inventoryTitle">Ver posição de estoque ↓</a></nav>
 <details class="card" id="supportAssistant">
@@ -238,6 +239,7 @@ async function initMercadoPago(){
       })
     });
 
+    rememberCheckout(result.ads_receipt);
     $('subscriptionModal').classList.add('hidden');
     $('subMessage').textContent=result.status==='ACTIVE'
       ? 'Pagamento confirmado e assinatura ativa.'
@@ -308,7 +310,46 @@ function showLogin(){$('loginBox').classList.remove('hidden');$('signupBox').cla
 function showSignup(){$('loginBox').classList.add('hidden');$('signupBox').classList.remove('hidden')}
 function updatePlan(){$('planLabel').textContent=$('regPlan').options[$('regPlan').selectedIndex].text}
 async function login(){$('msg').textContent='';if(!$('email').value||!$('pass').value){$('msg').textContent='Informe e-mail e senha.';return}try{const x=await call('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value.trim(),password:$('pass').value})});saveSession(x);await boot()}catch(e){$('msg').textContent='Não foi possível entrar: '+e.message}}
+
+// Marketing events must never interrupt authentication or billing.
+function adsEvent(label,id,amount){
+ try {
+   if(location.hostname!=='estoque-ia.netlify.app'||!id||typeof window.gtag!=='function')return false;
+   const key='eia.ads.sent.'+id;
+   if(localStorage.getItem(key))return true;
+   const event={send_to:'AW-18623912711/'+label,transaction_id:id};
+   if(amount!==undefined){
+     if(!Number.isFinite(amount)||amount<=0)return false;
+     event.value=amount;event.currency='BRL';
+   }
+   window.gtag('event','conversion',event);
+   localStorage.setItem(key,'1');
+   return true;
+ }catch{return false}
+}
+function rememberCheckout(receipt){
+ try{if(receipt)localStorage.setItem('eia.ads.pending.'+receipt,String(Date.now()));}catch{}
+}
+let adsTimer;
+function checkPaid(s,retry=0){
+ try{
+   if(!isBillingAdmin||!s.ads_receipt)return;
+   const key='eia.ads.pending.'+s.ads_receipt;
+   const at=Number(localStorage.getItem(key));
+   if(!at)return;
+   if(Date.now()-at>7*86400000||s.status==='CANCELLED'){localStorage.removeItem(key);return}
+   if(s.status==='ACTIVE'&&s.ads_paid_amount>0){
+     if(adsEvent('aJZ0CIWFnMgdEIe2ybBF',s.ads_receipt,s.ads_paid_amount))localStorage.removeItem(key);
+   }else if(retry<4){
+     clearTimeout(adsTimer);
+     adsTimer=setTimeout(async()=>{
+       try{if(token&&localStorage.getItem(key))checkPaid(await call('/billing/subscription'),retry+1)}catch{}
+     },[5000,15000,30000,60000][retry]);
+   }
+ }catch{}
+}
 async function register(){
+ if($('registerBtn').disabled)return;
  const m=$('regMsg'),btn=$('registerBtn');m.textContent='';
  const company=$('regCompany').value.trim(),name=$('regName').value.trim(),email=$('regEmail').value.trim().toLowerCase(),password=$('regPass').value,plan=$('regPlan').value;
  if(!company||!name||!email||!password){m.textContent='Preencha todos os campos.';return}
@@ -318,10 +359,10 @@ async function register(){
  btn.disabled=true;btn.textContent='Criando empresa...';
  try{
    const x=await call('/auth/register',{method:'POST',body:JSON.stringify({company,name,email,password,plan})});
-   gtag('event', 'conversion', {send_to: 'AW-18623912711/uD3oCKm-2skdEIe2ybBF'});
+   try{if(x.access_token && x.tenant?.id && x.tenant.status==='TRIAL')adsEvent('uD3oCKm-2skdEIe2ybBF','trial-'+crypto.randomUUID())}catch{}
    saveSession(x);localStorage.setItem('v131_selected_plan',plan);m.className='ok';m.textContent='Empresa criada. Entrando...';await boot();
  }catch(e){m.className='error';m.textContent='Cadastro não concluído: '+e.message}
- finally{btn.disabled=false;btn.textContent='Criar empresa e acessar →'}
+ finally{btn.disabled=false;btn.textContent='Começar meus 14 dias grátis'}
 }
 
 function daysLeft(date){if(!date)return null;return Math.max(0,Math.ceil((new Date(date)-new Date())/86400000))}
@@ -329,6 +370,7 @@ function statusPt(s){return ({TRIAL:'Teste grátis',ACTIVE:'Ativa',PENDING:'Paga
 async function loadSubscription(){
  try{
    const [s] = await Promise.all([call('/billing/subscription'), billingReady]);
+   checkPaid(s);
    const linked = Boolean(s.provider_subscription_id && s.billing_provider === 'MERCADO_PAGO');
    $('subAction').classList.toggle('hidden', !isBillingAdmin || !mp || !availableBillingPlans.length ||
      s.checkout_in_progress || !s.can_checkout);
@@ -457,7 +499,7 @@ async function cancelSale(sale, button) {
   }
 }
 
-async function boot(){try{const [me,b,p,d,h]=await Promise.all([call('/me'),call('/branches'),call('/products'),call('/reports/dashboard'),call('/sales')]);$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.user.name+' · '+me.user.role+' · '+me.tenant.name;$('branch').innerHTML=b.map(x=>`<option value="${x.id}">${x.name}</option>`).join('');products=p;$('rev').textContent=br(d.revenue);$('sales').textContent=d.sales;$('ticket').textContent=br(d.ticket);$('low').textContent=d.low_stock;renderSaleHistory(h, me.user.role);isBillingAdmin=me.user.role==='ADMIN';$('offlineImport').classList.toggle('hidden',!isBillingAdmin);renderProducts();renderCart();loadSubscription();refreshInventory()}catch(e){localStorage.removeItem('v12_token');localStorage.removeItem('v12_refresh');token='';refreshToken='';$('auth').classList.remove('hidden');$('app').classList.add('hidden')}}
+async function boot(){try{const [me,b,p,d,h]=await Promise.all([call('/me'),call('/branches'),call('/products'),call('/reports/dashboard'),call('/sales')]);$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.user.name+' · '+me.user.role+' · '+me.tenant.name;$('branch').innerHTML=b.map(x=>`<option value="${x.id}">${x.name}</option>`).join('');products=p;$('startGuide').classList.toggle('hidden',p.length!==0||me.user.role!=='ADMIN');$('rev').textContent=br(d.revenue);$('sales').textContent=d.sales;$('ticket').textContent=br(d.ticket);$('low').textContent=d.low_stock;renderSaleHistory(h, me.user.role);isBillingAdmin=me.user.role==='ADMIN';$('offlineImport').classList.toggle('hidden',!isBillingAdmin);renderProducts();renderCart();loadSubscription();refreshInventory()}catch(e){localStorage.removeItem('v12_token');localStorage.removeItem('v12_refresh');token='';refreshToken='';$('auth').classList.remove('hidden');$('app').classList.add('hidden')}}
 const formatStockQuantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 let inventoryPage = 1;
 let inventoryFilters = new URLSearchParams();

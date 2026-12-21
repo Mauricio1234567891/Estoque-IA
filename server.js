@@ -224,17 +224,26 @@ app.get('/billing/config', (req, res) => {
   });
 });
 
+function commercialReceipt(id,user){
+  if(!id || user.role!=='ADMIN' || !mpEnabled || mpTestMode || !mpBillingAllowed(user.tenant_id)) return null;
+  return 'sub-'+crypto.createHmac('sha256',secret).update('ads-receipt:'+id).digest('hex').slice(0,32);
+}
+
 app.get('/billing/subscription', auth, async (req, res, next) => {
   try {
     const { rows: [tenant] } = await db.query(
-      `SELECT plan, status, trial_ends_at, current_period_end, billing_provider,
+      `SELECT plan, status, trial_ends_at, current_period_end, billing_provider, billing_last_charge_at,
         provider_subscription_id, billing_checkout_id IS NOT NULL AS checkout_in_progress,
         provider_subscription_id IS NULL OR
           (status='CANCELLED' AND billing_provider_modified_at IS NOT NULL) AS can_checkout
        FROM tenants WHERE id=$1`, [req.user.tenant_id]
     );
     if (!tenant) return res.status(404).json({ error: 'tenant_not_found' });
-    res.json({ ...tenant, can_checkout: tenant.can_checkout && mpBillingAllowed(req.user.tenant_id), limits: PLAN_LIMITS[tenant.plan] ?? PLAN_LIMITS.BASICO });
+    const {billing_last_charge_at, ...summary} = tenant;
+    const receipt=tenant.billing_provider===mpProvider ? commercialReceipt(tenant.provider_subscription_id,req.user) : null;
+    const paid=receipt && tenant.status==='ACTIVE' && billing_last_charge_at &&
+      new Date(tenant.current_period_end).getTime()>Date.now();
+    res.json({ ...summary, ads_receipt:receipt, ads_paid_amount:paid ? PUBLIC_PLANS[tenant.plan]?.amount : null, can_checkout: tenant.can_checkout && mpBillingAllowed(req.user.tenant_id), limits: PLAN_LIMITS[tenant.plan] ?? PLAN_LIMITS.BASICO });
   } catch (error) {
     next(error);
   }
@@ -301,7 +310,7 @@ app.post('/billing/checkout', auth, role('ADMIN'), async (req, res, next) => {
     });
     const subscription = await syncMpSubscription(data);
     if (!subscription) return res.status(502).json({ error: 'subscription_confirmation_pending' });
-    res.json({ mode: 'mercado_pago', subscription_id: data.id, status: subscription.status });
+    res.json({ mode: 'mercado_pago', subscription_id: data.id, status: subscription.status, ads_receipt:commercialReceipt(data.id,req.user) });
   } catch (error) {
     if (!(error instanceof MercadoPagoError) || ![400, 401, 403, 422].includes(error.status)) {
       return res.status(502).json({ error: 'subscription_confirmation_pending' });
